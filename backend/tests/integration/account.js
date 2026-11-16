@@ -21,8 +21,37 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   r = await api.post('/api/auth/forgot-password').send({ email: user.email });
   check('forgot: refused clearly when email service is down', r.status === 503);
 
-  let sent = null;
+  // ---------- the email provider refuses to send
+  // Uses the real email service with only the SendGrid call replaced, so the
+  // error is the one SendGrid really returns when an account is out of credits.
+  const sgMail = h.req('node_modules/@sendgrid/mail');
+  const realSgSend = sgMail.send;
   emailService.isConfigured = true;
+  process.env.FRONTEND_URL = 'http://localhost:3000';
+
+  const outOfCredits = Object.assign(new Error('Unauthorized'), {
+    code: 401,
+    response: { statusCode: 401, body: { errors: [{ field: null, help: null, message: 'Maximum credits exceeded' }] } },
+  });
+  const blocked = await h.makeUser();
+  sgMail.send = async () => { throw outOfCredits; };
+  r = await api.post('/api/auth/forgot-password').send({ email: blocked.user.email });
+  check('forgot: out of SendGrid credits gives 503 and does not say "try again"', r.status === 503 && /cannot be sent right now/.test(r.body.message), `HTTP ${r.status}: ${r.body.message}`);
+  check('forgot: no reset token is left behind when the email could not be sent', !(await User.findById(blocked.user._id)).passwordResetToken);
+
+  sgMail.send = async () => { throw Object.assign(new Error('Service unavailable'), { code: 503, response: { statusCode: 503, body: { errors: [{ message: 'Service unavailable' }] } } }); };
+  r = await api.post('/api/auth/forgot-password').send({ email: blocked.user.email });
+  check('forgot: a temporary provider error still asks to try again', r.status === 500 && /try again/i.test(r.body.message), `HTTP ${r.status}`);
+
+  // failed attempts send no email, so they must not use up the 3 per hour
+  for (let i = 0; i < 4; i++) await api.post('/api/auth/forgot-password').send({ email: blocked.user.email });
+  let delivered = 0;
+  sgMail.send = async () => { delivered++; return [{ statusCode: 202 }]; };
+  r = await api.post('/api/auth/forgot-password').send({ email: blocked.user.email });
+  check('forgot: works again as soon as the provider does, despite the earlier failures', r.status === 200 && delivered === 1 && !!(await User.findById(blocked.user._id)).passwordResetToken, `HTTP ${r.status}`);
+  sgMail.send = realSgSend;
+
+  let sent = null;
   emailService.sendPasswordResetEmail = async (to, token) => { sent = { to, token }; };
 
   r = await api.post('/api/auth/forgot-password').send({ email: 'nobody@example.com' });
@@ -57,10 +86,11 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   r = await api.post('/api/auth/reset-password').send({ token: sent.token, password: 'Another1234' });
   check('reset: expired link rejected', r.status === 400);
 
-  // email flood limit: 3 per hour per address
+  // email flood limit: 3 emails per hour per address. Two have been sent to this
+  // address above, so one more goes through and the rest are refused.
   const statuses = [];
   for (let i = 0; i < 3; i++) statuses.push((await api.post('/api/auth/forgot-password').send({ email: user.email })).status);
-  check('forgot: after 3 requests in an hour for one address, more are refused', statuses.every(x => x === 429), statuses.join(','));
+  check('forgot: at most 3 reset emails an hour go to one address', statuses.join(',') === '200,429,429', statuses.join(','));
 
   // google account: generic answer, no email
   const g = await h.makeUser({ authProvider: 'google', googleId: 'g-1' });

@@ -618,10 +618,19 @@ exports.forgotPassword = async (req, res) => {
     try {
       await emailService.sendPasswordResetEmail(user.email, resetToken, user.name);
     } catch (emailError) {
-      console.error('Failed to send password reset email:', emailError.message);
+      // The email service has already logged why
       user.passwordResetToken = undefined;
       user.passwordResetExpires = undefined;
       await user.save();
+
+      // The email provider is refusing everything (out of credits, bad key,
+      // unverified sender). Trying again will not help, so say so.
+      if (emailError.emailUnavailable) {
+        return res.status(503).json({
+          success: false,
+          message: 'Password reset emails cannot be sent right now. Please try again later.'
+        });
+      }
       return res.status(500).json({
         success: false,
         message: 'We could not send the reset email. Please try again.'

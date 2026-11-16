@@ -1,6 +1,7 @@
 const sgMail = require('@sendgrid/mail');
 const logger = require('./logger');
 const { getVerificationEmailHtml, getVerificationEmailText } = require('./emailTemplates');
+const { describeSendGridFailure } = require('./emailErrors');
 
 class EmailService {
   constructor() {
@@ -104,37 +105,12 @@ class EmailService {
       });
       return { success: true, statusCode: response[0].statusCode };
     } catch (error) {
-      logger.error(`❌ Failed to send verification email to: ${email}`);
-      logger.error('❌ Error type:', error.constructor.name);
-      logger.error('❌ Error message:', error.message);
-      
-      if (error.response) {
-        logger.error('SendGrid API error details:', {
-          statusCode: error.response.statusCode,
-          body: error.response.body,
-          headers: error.response.headers
-        });
-      }
-      
-      // Create detailed error message
-      let errorMessage = 'Failed to send verification email';
-      
-      if (error.code === 403) {
-        errorMessage = 'Email sender not verified in SendGrid. Please verify your sender identity.';
-      } else if (error.code === 401) {
-        errorMessage = 'SendGrid authentication failed. Invalid API key.';
-      } else if (error.response && error.response.body) {
-        const body = error.response.body;
-        if (body.errors && body.errors.length > 0) {
-          errorMessage = body.errors[0].message || errorMessage;
-        }
-      } else if (error.message) {
-        errorMessage = error.message;
-      }
-      
-      // Throw with detailed message
-      const detailedError = new Error(errorMessage);
+      const failure = describeSendGridFailure(error);
+      logger.error(`❌ Failed to send verification email. ${failure.summary}`);
+
+      const detailedError = new Error(failure.summary);
       detailedError.originalError = error;
+      detailedError.emailUnavailable = failure.unavailable;
       throw detailedError;
     }
   }
@@ -269,8 +245,13 @@ class EmailService {
       logger.info('Password reset email sent:', { email, statusCode: response[0].statusCode });
       return { success: true, statusCode: response[0].statusCode };
     } catch (error) {
-      logger.error('Failed to send password reset email:', error);
-      throw new Error('Failed to send password reset email. Please try again.');
+      const failure = describeSendGridFailure(error);
+      logger.error(`❌ Failed to send password reset email. ${failure.summary}`);
+
+      const sendError = new Error(failure.summary);
+      sendError.originalError = error;
+      sendError.emailUnavailable = failure.unavailable;
+      throw sendError;
     }
   }
 

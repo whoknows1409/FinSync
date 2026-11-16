@@ -36,11 +36,13 @@ const accountLimiter = rateLimit({
   skipSuccessfulRequests: true,
 });
 
-// Emails sent on request (password reset): 3 per hour for a given address,
-// counting every request, so nobody can flood an inbox or the email quota.
+// Emails sent on request (password reset): 3 per hour for a given address, so
+// nobody can flood an inbox or the email quota. Requests that fail send no
+// email and are not counted, so an outage does not use up a person's attempts.
 const emailRequestLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
+  skipFailedRequests: true,
   keyGenerator: (req) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     return email ? `email:${email}` : ipKeyGenerator(req.ip);
