@@ -96,6 +96,17 @@ export const profileAPI = {
 // Transaction API
 export const transactionAPI = {
   getTransactions: () => apiRequest('/v1/transactions'),
+
+  // One page of the history, newest first. Filters: search, type, category, from, to.
+  // Resolves with { data, pagination: { page, limit, total, pages }, totals: { income, expense } }.
+  /** @param {{ page?: number, limit?: number, search?: string, type?: string, category?: string, from?: string, to?: string }} [options] */
+  getTransactionsPage: ({ page = 1, limit = 25, ...filters } = {}) => {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined && value !== null && value !== '' && value !== 'all') params.set(key, String(value));
+    }
+    return apiRequest(`/v1/transactions?${params.toString()}`);
+  },
   
   addTransaction: (transactionData) => apiRequest('/v1/transactions', {
     method: 'POST',

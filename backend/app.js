@@ -4,6 +4,7 @@ const helmet = require('helmet');
 const dotenv = require('dotenv');
 const path = require('path');
 const cookieParser = require('cookie-parser');
+const compression = require('compression');
 
 // Load environment variables
 dotenv.config();
@@ -48,6 +49,11 @@ app.use(cors({
 
 // Security middleware
 app.use(helmet());                  // Set security HTTP headers
+
+// Compress responses (JSON shrinks to a fraction of its size). Streamed chat
+// answers are sent with Cache-Control: no-transform, which this leaves alone
+// so they still arrive as they are written.
+app.use(compression({ threshold: 1024 }));
 
 // Request bodies are small JSON. Only profile updates, which can carry an
 // inline image, are allowed to be large.

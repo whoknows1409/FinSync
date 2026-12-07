@@ -6,6 +6,7 @@ const budgetService = require('../services/budgetService');
 const recurringService = require('../services/recurringService');
 const { notify, formatRupees } = require('../services/notificationService');
 const { waitAtMost } = require('../utils/timeBudget');
+const { startOfUtcDay, endOfUtcDay } = require('../utils/schedule');
 
 // Longest a page load waits for due recurring transactions before answering anyway
 const RECURRING_WAIT_MS = 4000;
@@ -25,6 +26,65 @@ const pick = (source, fields) => {
 };
 
 const TRANSACTION_FIELDS = ['type', 'amount', 'category', 'description', 'date', 'tags', 'aiCategorized'];
+
+// Transaction history pages
+const DEFAULT_PAGE_SIZE = 25;
+const MAX_PAGE_SIZE = 100;
+// Fields every list of transactions leaves out
+const LIST_FIELDS = '-__v -user';
+
+const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const queryText = value => (typeof value === 'string' ? value.trim() : '');
+
+// One page of the user's transactions, newest first, optionally filtered:
+//   ?page=2&limit=25&search=rent&type=expense&category=Housing&from=2026-01-01&to=2026-03-31
+// The totals are for every transaction that matches, not just this page.
+async function sendTransactionPage(req, res) {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.limit, 10) || DEFAULT_PAGE_SIZE));
+
+  const filter = { user: req.user._id };
+  const type = queryText(req.query.type);
+  if (type === 'income' || type === 'expense') filter.type = type;
+  const category = queryText(req.query.category);
+  if (category) filter.category = category;
+  const search = queryText(req.query.search).slice(0, 100);
+  if (search) filter.description = { $regex: escapeRegex(search), $options: 'i' };
+
+  const from = new Date(queryText(req.query.from));
+  const to = new Date(queryText(req.query.to));
+  if (!Number.isNaN(from.getTime()) || !Number.isNaN(to.getTime())) {
+    filter.date = {};
+    if (!Number.isNaN(from.getTime())) filter.date.$gte = startOfUtcDay(from);
+    // A date on its own includes the whole of that day
+    if (!Number.isNaN(to.getTime())) filter.date.$lte = endOfUtcDay(to);
+  }
+
+  const [transactions, total, sums] = await Promise.all([
+    Transaction.find(filter)
+      .sort({ date: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .select(LIST_FIELDS)
+      .lean(),
+    Transaction.countDocuments(filter),
+    Transaction.aggregate([
+      { $match: filter },
+      { $group: { _id: '$type', total: { $sum: '$amount' } } },
+    ]),
+  ]);
+
+  const totals = { income: 0, expense: 0 };
+  for (const row of sums) totals[row._id] = row.total;
+
+  res.json({
+    success: true,
+    count: transactions.length,
+    data: transactions,
+    pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
+    totals,
+  });
+}
 const RECURRING_FIELDS = ['type', 'amount', 'category', 'description', 'frequency', 'startDate', 'endDate', 'isActive'];
 
 // Helper function to handle errors
@@ -54,13 +114,22 @@ const logActivity = async (userId, action, type, category = null) => {
 // @access  Private
 exports.getTransactions = async (req, res) => {
   try {
+    // With ?page= only one page is returned, for browsing the history
+    if (req.query.page !== undefined) {
+      return await sendTransactionPage(req, res);
+    }
+
     // Add any recurring transactions that have fallen due, so the list is
     // complete even if the nightly job did not run. A long backlog is finished
     // in the background rather than holding up the page.
     await waitAtMost(recurringService.processDueTransactions(req.user._id), RECURRING_WAIT_MS);
 
+    // Every transaction, newest first. Read as plain data, which is much
+    // quicker than building a full document for each when there are many.
     const transactions = await Transaction.find({ user: req.user.id })
-      .sort({ date: -1 }); // Sort by date in descending order (newest first)
+      .sort({ date: -1, _id: -1 })
+      .select(LIST_FIELDS)
+      .lean();
 
     res.json({
       success: true,
