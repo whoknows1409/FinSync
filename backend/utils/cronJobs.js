@@ -3,6 +3,7 @@ const logger = require('./logger');
 const budgetService = require('../services/budgetService');
 const recurringService = require('../services/recurringService');
 const orderEngine = require('../services/orderEngine');
+const watchlistService = require('../services/watchlistService');
 
 // Run a job and log its outcome. A failing job must never crash the server.
 async function runJob(name, job) {
@@ -39,6 +40,14 @@ cron.schedule('*/2 9-15 * * 1-5', async () => {
   } catch (error) {
     console.error('[jobs] pending limit orders failed:', error);
   }
+
+  // Watchlist price alerts, on the same schedule
+  try {
+    const alerts = await watchlistService.checkAllPriceAlerts();
+    if (alerts.fired > 0) console.log(`[jobs] price alerts: ${alerts.fired} fired`);
+  } catch (error) {
+    console.error('[jobs] price alerts failed:', error);
+  }
 }, { timezone: 'Asia/Kolkata' });
 
 // The scheduled times above are missed whenever the server is asleep or
@@ -48,6 +57,7 @@ async function runStartupTasks() {
   await runJob('recurring transactions (startup)', () => recurringService.processDueTransactions());
   await runJob('budget totals (startup)', () => budgetService.refreshCurrentBudgets());
   await runJob('pending limit orders (startup)', () => orderEngine.processAllPendingOrders());
+  await runJob('price alerts (startup)', () => watchlistService.checkAllPriceAlerts());
 }
 
 console.log('Scheduled jobs registered');

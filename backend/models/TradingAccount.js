@@ -114,22 +114,48 @@ const orderSchema = new mongoose.Schema({
   }
 }, { _id: false });
 
+// A stock the user follows, optionally with a price alert. The alert fires
+// once when the price reaches the target in `alertDirection` (set from the
+// price at the time the alert was created); setting a new target re-arms it.
 const watchlistSchema = new mongoose.Schema({
+  symbol: {
+    type: String,
+    required: true,
+    trim: true
+  },
+  name: {
+    type: String,
+    trim: true
+  },
   stock: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'Stock',
-    required: true
+    ref: 'Stock'
   },
   addedAt: {
     type: Date,
     default: Date.now
   },
   targetPrice: {
+    type: Number,
+    min: [0, 'Target price cannot be negative']
+  },
+  alertDirection: {
+    type: String,
+    enum: ['above', 'below']
+  },
+  alertSetAt: {
+    type: Date
+  },
+  alertTriggeredAt: {
+    type: Date
+  },
+  alertTriggeredPrice: {
     type: Number
   },
   notes: {
     type: String,
-    trim: true
+    trim: true,
+    maxlength: [200, 'Notes cannot be more than 200 characters']
   }
 }, { _id: false });
 
@@ -558,30 +584,6 @@ tradingAccountSchema.methods.updateTotalValue = function() {
   const holdingsValue = this.holdings.reduce((sum, holding) => sum + holding.marketValue, 0);
   this.totalValue = this.walletBalance + holdingsValue;
   return this.totalValue;
-};
-
-// Add to watchlist method
-tradingAccountSchema.methods.addToWatchlist = function(stockId, targetPrice, notes) {
-  // Check if stock is already in watchlist
-  const exists = this.watchlist.some(item => item.stock.toString() === stockId);
-  
-  if (exists) {
-    throw new Error('Stock already in watchlist');
-  }
-  
-  this.watchlist.push({
-    stock: stockId,
-    targetPrice,
-    notes
-  });
-  
-  return this.save();
-};
-
-// Remove from watchlist method
-tradingAccountSchema.methods.removeFromWatchlist = function(stockId) {
-  this.watchlist = this.watchlist.filter(item => item.stock.toString() !== stockId);
-  return this.save();
 };
 
 // Get sector allocation method

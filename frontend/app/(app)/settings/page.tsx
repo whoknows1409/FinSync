@@ -215,7 +215,7 @@ export default function SettingsPage() {
               <div className="flex items-center justify-between">
                 <div>
                   <Label>Trading Alerts</Label>
-                  <p className="text-sm text-muted-foreground">Get notified when a limit order is filled or cancelled</p>
+                  <p className="text-sm text-muted-foreground">Get notified when an order fills or is cancelled, and when a watchlist stock reaches your alert price</p>
                 </div>
                 <Switch
                   checked={notifications.stockAlerts}

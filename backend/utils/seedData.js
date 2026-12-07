@@ -374,7 +374,11 @@ const seedDatabase = async () => {
       watchlist: [
         {
           stock: stocks[2]._id, // HDFCBANK
+          symbol: stocks[2].symbol,
+          name: stocks[2].name,
           targetPrice: 1700,
+          alertDirection: 'below',
+          alertSetAt: new Date(),
           notes: 'Watch for buying opportunity',
         },
       ],

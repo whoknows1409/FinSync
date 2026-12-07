@@ -9,6 +9,7 @@ const {
   getTradingStats,
   getPortfolioAllocation
 } = require('../controllers/tradingController');
+const watchlist = require('../controllers/watchlistController');
 const { protect } = require('../middleware/auth');
 const { validateTrading, handleValidationErrors } = require('../middleware/validation');
 
@@ -42,5 +43,11 @@ router.get('/stats', getTradingStats);
 // @desc    Get portfolio allocation
 // @route   GET /api/v1/trading/portfolio-allocation
 router.get('/portfolio-allocation', getPortfolioAllocation);
+
+// Watchlist and price alerts
+router.get('/watchlist', watchlist.getWatchlist);
+router.post('/watchlist', validateTrading.addToWatchlist, handleValidationErrors, watchlist.addToWatchlist);
+router.put('/watchlist/:symbol', validateTrading.updateWatchlistItem, handleValidationErrors, watchlist.updateWatchlistItem);
+router.delete('/watchlist/:symbol', watchlist.removeFromWatchlist);
 
 module.exports = router;

@@ -365,18 +365,34 @@ const validateTrading = {
   ],
   
   addToWatchlist: [
-    body('stock')
-      .isMongoId()
-      .withMessage('Invalid stock ID'),
+    body('symbol')
+      .isString()
+      .trim()
+      .isLength({ min: 1, max: 20 })
+      .withMessage('Stock symbol is required'),
     body('targetPrice')
-      .optional()
-      .isFloat({ min: 0.01 })
-      .withMessage('Target price must be a positive number'),
+      .optional({ values: 'null' })
+      .isFloat({ gt: 0 })
+      .withMessage('Alert price must be a positive number'),
     body('notes')
       .optional()
+      .isString()
       .trim()
-      .isLength({ max: 500 })
-      .withMessage('Notes must be less than 500 characters'),
+      .isLength({ max: 200 })
+      .withMessage('Notes must be 200 characters or fewer'),
+  ],
+
+  updateWatchlistItem: [
+    body('targetPrice')
+      .optional({ values: 'null' })
+      .isFloat({ gt: 0 })
+      .withMessage('Alert price must be a positive number'),
+    body('notes')
+      .optional()
+      .isString()
+      .trim()
+      .isLength({ max: 200 })
+      .withMessage('Notes must be 200 characters or fewer'),
   ],
   
   cancelOrder: [

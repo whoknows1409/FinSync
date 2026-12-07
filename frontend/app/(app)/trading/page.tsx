@@ -8,6 +8,7 @@ import TradingPortfolio from "@/components/trading/TradingPortfolio"
 import TradingOrderForm from "@/components/trading/TradingOrderForm"
 import TradingOrderHistory from "@/components/trading/TradingOrderHistory"
 import TradingAnalytics from "@/components/trading/TradingAnalytics"
+import { Watchlist } from "@/components/trading/Watchlist"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { TrendingUp, TrendingDown, DollarSign } from "lucide-react"
@@ -71,6 +72,19 @@ interface TradingStats {
 
 export default function TradingPage() {
   const [activeTab, setActiveTab] = useState("portfolio")
+  // A stock to load into the order form, e.g. from the watchlist's Buy button
+  const [tradePrefill, setTradePrefill] = useState<{ symbol: string; side: 'BUY' | 'SELL'; key: number } | null>(null)
+
+  // Open a tab named in the address, e.g. /trading?tab=watchlist from a price alert
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab')
+    if (tab && ['portfolio', 'trade', 'orders', 'watchlist', 'analytics'].includes(tab)) setActiveTab(tab)
+  }, [])
+
+  const openTrade = useCallback((symbol: string, side: 'BUY' | 'SELL') => {
+    setTradePrefill({ symbol, side, key: Date.now() })
+    setActiveTab('trade')
+  }, [])
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [accountData, setAccountData] = useState<any>(null)
@@ -454,10 +468,11 @@ export default function TradingPage() {
       />
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4 sm:space-y-6">
-        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 h-auto sm:h-10">
+        <TabsList className="grid w-full grid-cols-3 sm:grid-cols-5 h-auto sm:h-10">
           <TabsTrigger value="portfolio" className="text-xs sm:text-sm py-2">Portfolio</TabsTrigger>
           <TabsTrigger value="trade" className="text-xs sm:text-sm py-2">Trade</TabsTrigger>
           <TabsTrigger value="orders" className="text-xs sm:text-sm py-2">Orders</TabsTrigger>
+          <TabsTrigger value="watchlist" className="text-xs sm:text-sm py-2">Watchlist</TabsTrigger>
           <TabsTrigger value="analytics" className="text-xs sm:text-sm py-2">Analytics</TabsTrigger>
         </TabsList>
 
@@ -475,6 +490,7 @@ export default function TradingPage() {
             walletBalance={accountData?.walletBalance || 0}
             holdings={holdings} // Pass holdings to the form
             onOrderPlaced={handleOrderPlaced}
+            prefill={tradePrefill}
           />
         </TabsContent>
 
@@ -484,6 +500,10 @@ export default function TradingPage() {
             onOrderCancelled={handleOrderCancelled}
             isLoading={isLoading}
           />
+        </TabsContent>
+
+        <TabsContent value="watchlist" className="space-y-4 sm:space-y-6">
+          <Watchlist onTrade={openTrade} />
         </TabsContent>
 
         <TabsContent value="analytics" className="space-y-4 sm:space-y-6">

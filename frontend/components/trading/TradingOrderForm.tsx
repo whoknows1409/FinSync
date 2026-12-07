@@ -49,6 +49,8 @@ interface TradingOrderFormProps {
   onOrderPlaced: () => void;
   walletBalance: number;
   holdings: Holding[];
+  // Load this stock and side into the form; a new `key` loads it again
+  prefill?: { symbol: string; side: 'BUY' | 'SELL'; key: number } | null;
 }
 
 interface LivePriceData {
@@ -61,6 +63,7 @@ export default function TradingOrderForm({
   onOrderPlaced,
   walletBalance,
   holdings = [],
+  prefill = null,
 }: TradingOrderFormProps) {
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
@@ -549,6 +552,14 @@ export default function TradingOrderForm({
       handleSearchWithSymbol(symbol);
     }, 0);
   };
+
+  // A stock chosen elsewhere on the page (Buy or Sell in the watchlist)
+  useEffect(() => {
+    if (!prefill) return;
+    setTradeType(prefill.side);
+    handlePopularStockClick(prefill.symbol);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill?.key]);
 
   const handleSearchWithSymbol = async (symbol: string) => {
     // Clear previous data and intervals

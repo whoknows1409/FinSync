@@ -607,33 +607,62 @@ export const checkApiHealth = async (): Promise<boolean> => {
   }
 };
 
-// Basic watchlist helpers (fallback-safe)
-export const getWatchlist = async (): Promise<Stock[]> => {
+// Watchlist and price alerts
+
+export interface WatchlistItem {
+  symbol: string;
+  name: string;
+  currentPrice: number | null;
+  change: number | null;
+  changePercent: number | null;
+  marketState: string | null;
+  targetPrice: number | null;
+  // 'above': waits for the price to rise to the target; 'below': to fall to it
+  alertDirection: 'above' | 'below' | null;
+  alertSetAt: string | null;
+  alertTriggeredAt: string | null;
+  alertTriggeredPrice: number | null;
+  notes: string;
+  addedAt: string;
+}
+
+// An error carrying the server's explanation, for showing to the user
+const watchlistError = (error: any, fallback: string) =>
+  new Error(error?.response?.data?.message || error?.response?.data?.errors?.[0]?.message || fallback);
+
+const noCache = { 'Cache-Control': 'no-cache, no-store, must-revalidate', Pragma: 'no-cache', Expires: '0' };
+
+// Loading the watchlist also fires any alert whose price has been reached
+export const getWatchlist = async (): Promise<WatchlistItem[]> => {
   try {
-    const resp = await axios.get(`${API_BASE_URL}/v1/stocks/watchlist`, { timeout: 10000 });
+    const resp = await axios.get(`${API_BASE_URL}/v1/trading/watchlist`, { timeout: 20000, headers: noCache });
     return resp.data?.data?.watchlist ?? [];
-  } catch (e) {
-    console.error('getWatchlist error:', e);
-    return [];
+  } catch (error) {
+    throw watchlistError(error, 'Failed to load your watchlist');
   }
 };
 
-export const addToWatchlist = async (symbol: string): Promise<boolean> => {
+export const addToWatchlist = async (symbol: string, targetPrice: number | null = null): Promise<void> => {
   try {
-    const resp = await axios.post(`${API_BASE_URL}/v1/stocks/watchlist`, { symbol }, { timeout: 10000 });
-    return !!resp.data?.success;
-  } catch (e) {
-    console.error('addToWatchlist error:', e);
-    return false;
+    await axios.post(`${API_BASE_URL}/v1/trading/watchlist`, { symbol, targetPrice }, { timeout: 20000 });
+  } catch (error) {
+    throw watchlistError(error, 'Failed to add to watchlist');
   }
 };
 
-export const removeFromWatchlist = async (symbol: string): Promise<boolean> => {
+// Set or change the alert price; null clears the alert
+export const setWatchlistAlert = async (symbol: string, targetPrice: number | null): Promise<void> => {
   try {
-    const resp = await axios.delete(`${API_BASE_URL}/v1/stocks/watchlist/${encodeURIComponent(symbol)}`, { timeout: 10000 });
-    return !!resp.data?.success;
-  } catch (e) {
-    console.error('removeFromWatchlist error:', e);
-    return false;
+    await axios.put(`${API_BASE_URL}/v1/trading/watchlist/${encodeURIComponent(symbol)}`, { targetPrice }, { timeout: 20000 });
+  } catch (error) {
+    throw watchlistError(error, 'Failed to update the alert');
+  }
+};
+
+export const removeFromWatchlist = async (symbol: string): Promise<void> => {
+  try {
+    await axios.delete(`${API_BASE_URL}/v1/trading/watchlist/${encodeURIComponent(symbol)}`, { timeout: 20000 });
+  } catch (error) {
+    throw watchlistError(error, 'Failed to remove from watchlist');
   }
 };
