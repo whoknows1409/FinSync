@@ -341,18 +341,18 @@ const validateTrading = {
       .isInt({ min: 1 })
       .withMessage('Quantity must be a positive integer'),
     body('price')
-      .if(body('orderType').equals('LIMIT'))
+      .if(body('orderType').isIn(['LIMIT', 'STOP_LOSS']))
       .isFloat({ min: 0.01 })
-      .withMessage('Price must be a positive number for limit orders'),
+      .withMessage('Price must be a positive number for limit and stop-loss orders'),
     body('orderType')
-      .isIn(['MARKET', 'LIMIT'])
-      .withMessage('Order type must be MARKET or LIMIT'),
+      .isIn(['MARKET', 'LIMIT', 'STOP_LOSS'])
+      .withMessage('Order type must be MARKET, LIMIT or STOP_LOSS'),
     body('stopLossPrice')
-      .optional()
+      .optional({ values: 'null' })
       .isFloat({ min: 0.01 })
       .withMessage('Stop loss price must be a positive number'),
     body('targetPrice')
-      .optional()
+      .optional({ values: 'null' })
       .isFloat({ min: 0.01 })
       .withMessage('Target price must be a positive number'),
     // Custom validation to ensure either stock ID or symbol is provided

@@ -3,7 +3,7 @@
 const { spawnSync } = require('child_process');
 const path = require('path');
 
-const suites = ['trading', 'watchlist', 'budgets', 'goals', 'security', 'account', 'chatbot'];
+const suites = ['trading', 'stoploss', 'watchlist', 'budgets', 'goals', 'security', 'account', 'chatbot'];
 let failed = 0;
 
 for (const suite of suites) {

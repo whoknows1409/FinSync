@@ -23,11 +23,20 @@ interface Order {
   price: number
   status: 'PENDING' | 'EXECUTED' | 'CANCELLED'
   timestamp: string
-  orderType: 'MARKET' | 'LIMIT'
+  orderType: 'MARKET' | 'LIMIT' | 'STOP_LOSS'
   executedAt?: string
   executedPrice?: number
   cancelReason?: string
+  // A buy's stop-loss and target, and the exit orders created from them
+  stopLossPrice?: number
+  targetPrice?: number
+  exitType?: 'STOP_LOSS' | 'TARGET'
+  parentOrderId?: string
 }
+
+// What kind of order this is, as shown in the table
+const orderTypeLabel = (order: Order) =>
+  order.orderType === 'STOP_LOSS' ? 'STOP-LOSS' : order.exitType === 'TARGET' ? 'TARGET' : order.orderType
 
 interface TradingOrderHistoryProps {
   orders: Order[]
@@ -160,7 +169,15 @@ export default function TradingOrderHistory({ orders, onOrderCancelled, isLoadin
                   {order.executedPrice ? formatCurrency(order.executedPrice) : '-'}
                 </TableCell>
                 <TableCell>
-                  <Badge variant="outline">{order.orderType}</Badge>
+                  <Badge variant="outline">{orderTypeLabel(order)}</Badge>
+                  {(order.stopLossPrice || order.targetPrice) && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {[
+                        order.stopLossPrice ? `Stop-loss ${formatCurrency(order.stopLossPrice)}` : null,
+                        order.targetPrice ? `Target ${formatCurrency(order.targetPrice)}` : null,
+                      ].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
                 </TableCell>
                 <TableCell>
                   {getStatusBadge(order.status)}

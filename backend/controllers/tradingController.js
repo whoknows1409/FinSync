@@ -6,6 +6,19 @@ const { matchTrades, summarizeClosedTrades } = require('../services/tradeStats')
 const { withLock } = require('../utils/keyedLock');
 const logger = require('../utils/logger');
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const rupees = amount => `₹${Number(amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const cleanSymbol = symbol => String(symbol).replace(/\.(NS|BO)$/, '');
+
+// "Stop-loss at ₹90 and target at ₹120" for the exits created with a buy
+function describeExits(exits) {
+  const parts = exits.map(exit =>
+    exit.orderType === 'STOP_LOSS' ? `stop-loss at ${rupees(exit.price)}` : `target at ${rupees(exit.price)}`
+  );
+  const text = parts.join(' and ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 // Fill any limit orders whose price has been reached before showing the account.
 // Never fails the request: the account is still readable if this cannot run.
 async function settlePendingOrders(userId) {
@@ -110,28 +123,30 @@ async function placeOrderLocked(req, res) {
       });
     }
 
-    if (!orderType) {
-      logger.error('Order type is missing');
-      return res.status(400).json({
-        success: false,
-        message: 'Order type (MARKET/LIMIT) is required',
-      });
+    const reject = message => res.status(400).json({ success: false, message });
+
+    if (!['MARKET', 'LIMIT', 'STOP_LOSS'].includes(orderType)) {
+      return reject('Invalid order type. Must be MARKET, LIMIT or STOP_LOSS');
     }
 
-    if (orderType !== 'MARKET' && orderType !== 'LIMIT') {
-      logger.error('Invalid order type:', orderType);
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid order type. Must be MARKET or LIMIT',
-      });
+    if ((orderType === 'LIMIT' || orderType === 'STOP_LOSS') && !(parseFloat(price) > 0)) {
+      return reject(orderType === 'STOP_LOSS' ? 'A stop-loss price is required' : 'Price is required for limit orders');
     }
 
-    if (orderType === 'LIMIT' && !price) {
-      logger.error('Missing price for limit order');
-      return res.status(400).json({
-        success: false,
-        message: 'Price is required for limit orders',
-      });
+    if (orderType === 'STOP_LOSS' && type !== 'SELL') {
+      return reject('A stop-loss sells shares you own, so it must be a sell order. To protect a new purchase, add a stop-loss when you buy.');
+    }
+
+    // A stop-loss and/or target to place automatically once a buy fills
+    const optionalPrice = value => (value === undefined || value === null || value === '' ? null : parseFloat(value));
+    const stopLossPrice = optionalPrice(req.body.stopLossPrice);
+    const targetPrice = optionalPrice(req.body.targetPrice);
+
+    if ((stopLossPrice !== null || targetPrice !== null) && type !== 'BUY') {
+      return reject('A stop-loss or target can only be added to a buy. To protect shares you already own, place a stop-loss sell order.');
+    }
+    if ((stopLossPrice !== null && !(stopLossPrice > 0)) || (targetPrice !== null && !(targetPrice > 0))) {
+      return reject('Stop-loss and target prices must be positive numbers');
     }
 
     logger.info('Finding trading account for user:', req.user._id);
@@ -257,6 +272,30 @@ async function placeOrderLocked(req, res) {
       });
     }
 
+    // A stop-loss must start below the current price, or it would sell at once
+    if (orderType === 'STOP_LOSS') {
+      let livePrice;
+      try {
+        livePrice = (await stockService.getRealTimePrice(stockData.symbol)).currentPrice;
+      } catch (priceError) {
+        return res.status(502).json({ success: false, message: 'Live price unavailable right now. Please try again shortly.' });
+      }
+      if (parseFloat(price) >= livePrice) {
+        return reject(`Stop-loss price must be below the current price of ${rupees(livePrice)}. It sells your shares if the price falls to it.`);
+      }
+    }
+
+    // A buy's stop-loss must be below what it pays, and its target above
+    if (type === 'BUY' && (stopLossPrice !== null || targetPrice !== null)) {
+      const entryPrice = orderType === 'MARKET' ? stockData.currentPrice : parseFloat(price);
+      if (stopLossPrice !== null && stopLossPrice >= entryPrice) {
+        return reject(`Stop-loss must be below the buy price of ${rupees(entryPrice)}`);
+      }
+      if (targetPrice !== null && targetPrice <= entryPrice) {
+        return reject(`Target must be above the buy price of ${rupees(entryPrice)}`);
+      }
+    }
+
     // Place order
     try {
       const order = await tradingAccount.placeOrder({
@@ -265,13 +304,19 @@ async function placeOrderLocked(req, res) {
         type,
         quantity: parseInt(quantity),
         price: orderType === 'MARKET' ? stockData.currentPrice : parseFloat(price),
-        orderType
+        orderType,
+        stopLossPrice,
+        targetPrice,
+        // A stop-loss protects shares held, so it waits up to a year
+        ...(orderType === 'STOP_LOSS' && {
+          expiresAt: new Date(Date.now() + TradingAccount.EXIT_ORDER_VALIDITY_DAYS * MS_PER_DAY),
+        }),
       });
 
       if (orderType === 'MARKET') {
         // Market orders fill immediately. If that fails nothing is saved.
         await tradingAccount.executeOrder(order.id);
-      } else {
+      } else if (orderType === 'LIMIT') {
         // A limit order already at or beyond its price fills now; otherwise it
         // stays pending and the order engine fills it when the price gets there.
         let quote = null;
@@ -289,9 +334,19 @@ async function placeOrderLocked(req, res) {
 
       const savedOrder = tradingAccount.orders.find(o => o.id === order.id);
       const executed = savedOrder.status === 'EXECUTED';
-      const message = orderType === 'MARKET' || executed
-        ? 'Order placed successfully'
-        : `Limit order placed. It will execute when the price reaches ₹${savedOrder.price}.`;
+      const exitOrders = tradingAccount.orders.filter(o => o.parentOrderId === order.id);
+
+      let message;
+      if (orderType === 'STOP_LOSS') {
+        message = `Stop-loss set. Your ${savedOrder.quantity} ${cleanSymbol(savedOrder.symbol)} shares will be sold if the price falls to ${rupees(savedOrder.price)}.`;
+      } else if (executed) {
+        message = exitOrders.length > 0
+          ? `Order placed. ${describeExits(exitOrders)} ${exitOrders.length > 1 ? 'are' : 'is'} now active.`
+          : 'Order placed successfully';
+      } else {
+        message = `Limit order placed. It will execute when the price reaches ${rupees(savedOrder.price)}.` +
+          (stopLossPrice !== null || targetPrice !== null ? ' Your stop-loss and target will be placed once it fills.' : '');
+      }
 
       logger.info('Order placed', {
         userId: String(req.user._id),
@@ -305,7 +360,7 @@ async function placeOrderLocked(req, res) {
       res.status(201).json({
         success: true,
         message,
-        data: { order: savedOrder },
+        data: { order: savedOrder, exitOrders },
       });
     } catch (error) {
       logger.error('Order placement error:', error);
@@ -408,7 +463,13 @@ exports.getOrders = async (req, res) => {
       timestamp: order.timestamp,
       executedAt: order.executedAt,
       executedPrice: order.executedPrice,
-      cancelReason: order.cancelReason
+      cancelReason: order.cancelReason,
+      stopLossPrice: order.stopLossPrice,
+      targetPrice: order.targetPrice,
+      exitType: order.exitType,
+      parentOrderId: order.parentOrderId,
+      ocoGroup: order.ocoGroup,
+      expiresAt: order.expiresAt
     }));
 
     logger.info('Orders retrieved:', formattedOrders.length);

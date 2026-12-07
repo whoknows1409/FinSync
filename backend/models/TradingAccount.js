@@ -1,13 +1,25 @@
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const stockService = require('../services/stockService');
 
 // A limit order that has not reached its price is cancelled after this many days
 const LIMIT_ORDER_VALIDITY_DAYS = 7;
+// Stop-losses and targets protect shares already held, so they wait until
+// reached or cancelled, up to this many days
+const EXIT_ORDER_VALIDITY_DAYS = 365;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-// A buy limit fills at the limit price or lower, a sell limit at the limit price or higher
-const isLimitPriceReached = (order, currentPrice) =>
-  order.type === 'BUY' ? currentPrice <= order.price : currentPrice >= order.price;
+// Whether a waiting order's price has been reached:
+// - a buy limit fills at the limit price or lower
+// - a sell limit (including a target) fills at the limit price or higher
+// - a stop-loss sells once the price falls to its trigger price or below
+const isTriggerReached = (order, currentPrice) => {
+  if (order.orderType === 'STOP_LOSS') return currentPrice <= order.price;
+  return order.type === 'BUY' ? currentPrice <= order.price : currentPrice >= order.price;
+};
+
+// A stop-loss, or a stop-loss/target created with a buy
+const isExitOrder = order => order.type === 'SELL' && (order.orderType === 'STOP_LOSS' || !!order.exitType);
 
 const holdingSchema = new mongoose.Schema({
   stock: {
@@ -83,9 +95,11 @@ const orderSchema = new mongoose.Schema({
     required: true,
     min: [0, 'Price cannot be negative']
   },
+  // MARKET fills now; LIMIT waits for its price; STOP_LOSS (sell only) sells
+  // at the live price once it falls to `price`
   orderType: {
     type: String,
-    enum: ['MARKET', 'LIMIT'],
+    enum: ['MARKET', 'LIMIT', 'STOP_LOSS'],
     required: true
   },
   status: {
@@ -111,6 +125,23 @@ const orderSchema = new mongoose.Schema({
   },
   cancelReason: {
     type: String
+  },
+  // For an exit created with a buy: whether it is the stop-loss or the target
+  exitType: {
+    type: String,
+    enum: ['STOP_LOSS', 'TARGET']
+  },
+  // The buy order whose shares this exit sells
+  parentOrderId: {
+    type: String
+  },
+  // Exits created together: when one fills, the others are cancelled
+  ocoGroup: {
+    type: String
+  },
+  // When a waiting order lapses. Orders without it lapse 7 days after placing.
+  expiresAt: {
+    type: Date
   }
 }, { _id: false });
 
@@ -257,10 +288,10 @@ tradingAccountSchema.pre('save', function(next) {
 });
 
 // Generate unique order ID
+// Random enough that orders created in the same millisecond (a stop-loss and
+// target placed together) never share an ID
 tradingAccountSchema.methods.generateOrderId = function() {
-  const timestamp = Date.now().toString();
-  const random = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
-  return `ORD-${timestamp}-${random}`;
+  return `ORD-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
 };
 
 // Place order method
@@ -291,7 +322,10 @@ tradingAccountSchema.methods.placeOrder = async function(orderData) {
       price: orderData.price,
       orderType: orderData.orderType,
       status: 'PENDING',
-      timestamp: new Date()
+      timestamp: new Date(),
+      ...(orderData.stopLossPrice > 0 && { stopLossPrice: orderData.stopLossPrice }),
+      ...(orderData.targetPrice > 0 && { targetPrice: orderData.targetPrice }),
+      ...(orderData.expiresAt && { expiresAt: orderData.expiresAt }),
     };
 
     console.log('Created order object:', order);
@@ -365,25 +399,34 @@ tradingAccountSchema.methods.executeOrder = async function(orderId, options = {}
     throw new Error('Failed to execute order: no live price available');
   }
 
-  if (order.orderType === 'LIMIT' && !isLimitPriceReached(order, currentPrice)) {
+  if ((order.orderType === 'LIMIT' || order.orderType === 'STOP_LOSS') && !isTriggerReached(order, currentPrice)) {
     throw new Error(
-      order.type === 'BUY'
-        ? 'Current price is higher than limit price'
-        : 'Current price is lower than limit price'
+      order.orderType === 'STOP_LOSS'
+        ? 'Current price is above the stop-loss price'
+        : order.type === 'BUY'
+          ? 'Current price is higher than limit price'
+          : 'Current price is lower than limit price'
     );
+  }
+
+  const holdingIndex = this.holdings.findIndex(h => h.symbol === order.symbol);
+
+  // A stop-loss or target sells whatever is still held if some of the shares
+  // were sold in the meantime
+  if (isExitOrder(order) && holdingIndex !== -1 && this.holdings[holdingIndex].quantity < order.quantity) {
+    order.quantity = this.holdings[holdingIndex].quantity;
   }
 
   // Check funds and holdings before changing anything, so an order that cannot
   // be filled leaves the account exactly as it was.
   const totalAmount = currentPrice * order.quantity;
-  const holdingIndex = this.holdings.findIndex(h => h.symbol === order.symbol);
 
   if (order.type === 'BUY' && this.walletBalance < totalAmount) {
     throw new Error('Insufficient wallet balance');
   }
   if (order.type === 'SELL') {
     if (holdingIndex === -1) {
-      throw new Error('Holding not found');
+      throw new Error('You no longer hold this stock');
     }
     if (this.holdings[holdingIndex].quantity < order.quantity) {
       throw new Error('Insufficient holding quantity');
@@ -394,6 +437,9 @@ tradingAccountSchema.methods.executeOrder = async function(orderId, options = {}
   order.status = 'EXECUTED';
   order.executedAt = new Date();
   order.executedPrice = currentPrice;
+
+  // Orders this fill cancels (a stop-loss's target, sells of a stock now sold out)
+  this.$locals.cancelledByFill = [];
 
   // Update trading stats with defensive checks
   this.tradingStats.totalTrades = (this.tradingStats.totalTrades || 0) + 1;
@@ -442,6 +488,11 @@ tradingAccountSchema.methods.executeOrder = async function(orderId, options = {}
         console.log(`Updated holding sector for ${order.symbol} to: ${holding.sector}`);
       }
     }
+
+    // A stop-loss and/or target chosen with this buy now protect the shares
+    if (order.stopLossPrice > 0 || order.targetPrice > 0) {
+      this.createExitOrders(order, order.executedAt);
+    }
   } else if (order.type === 'SELL') {
     // Add to wallet balance
     this.walletBalance += totalAmount;
@@ -487,6 +538,34 @@ tradingAccountSchema.methods.executeOrder = async function(orderId, options = {}
     
     // Update total P&L
     this.totalPnL = (this.totalPnL || 0) + realizedPnL;
+
+    const cancelOthers = (matches, reason) => {
+      for (const other of this.orders) {
+        if (other !== order && other.status === 'PENDING' && matches(other)) {
+          other.status = 'CANCELLED';
+          other.cancelReason = reason;
+          this.$locals.cancelledByFill.push(other);
+        }
+      }
+    };
+
+    // A filled stop-loss cancels its target, and the other way round
+    if (order.ocoGroup) {
+      cancelOthers(
+        other => other.ocoGroup === order.ocoGroup,
+        order.orderType === 'STOP_LOSS'
+          ? 'Cancelled because the stop-loss was triggered'
+          : 'Cancelled because the target was reached'
+      );
+    }
+
+    // Nothing left to sell, so waiting sell orders for this stock cannot fill
+    if (!this.holdings.some(h => h.symbol === order.symbol)) {
+      cancelOthers(
+        other => other.type === 'SELL' && other.symbol === order.symbol,
+        'Cancelled because you no longer hold this stock'
+      );
+    }
   }
 
   // Win rate is profitable sells out of all sells. Buys open a position and
@@ -502,18 +581,57 @@ tradingAccountSchema.methods.executeOrder = async function(orderId, options = {}
   return this; // Return the account instance for chaining
 };
 
-// Fill or expire this account's pending limit orders against live prices.
-// Saves the account when anything changed and reports what happened.
+// After a buy with a stop-loss and/or target fills, place them as waiting sell
+// orders for the shares bought. Whichever fills first cancels the other.
+tradingAccountSchema.methods.createExitOrders = function(parent, now = new Date()) {
+  const base = {
+    stock: parent.stock,
+    symbol: parent.symbol,
+    type: 'SELL',
+    quantity: parent.quantity,
+    status: 'PENDING',
+    timestamp: now,
+    parentOrderId: parent.id,
+    ocoGroup: parent.id,
+    expiresAt: new Date(now.getTime() + EXIT_ORDER_VALIDITY_DAYS * MS_PER_DAY),
+  };
+
+  const exits = [];
+  if (parent.stopLossPrice > 0) {
+    exits.push({ ...base, id: this.generateOrderId(), orderType: 'STOP_LOSS', exitType: 'STOP_LOSS', price: parent.stopLossPrice });
+  }
+  if (parent.targetPrice > 0) {
+    exits.push({ ...base, id: this.generateOrderId(), orderType: 'LIMIT', exitType: 'TARGET', price: parent.targetPrice });
+  }
+  this.orders.push(...exits);
+  return exits;
+};
+
+// Fill or expire this account's waiting orders (limit orders, stop-losses and
+// targets) against live prices. Saves the account when anything changed and
+// reports what happened.
 tradingAccountSchema.methods.processPendingOrders = async function(now = new Date()) {
-  const pending = this.orders.filter(o => o.status === 'PENDING' && o.orderType === 'LIMIT');
+  const pending = this.orders.filter(
+    o => o.status === 'PENDING' && (o.orderType === 'LIMIT' || o.orderType === 'STOP_LOSS')
+  );
   const filled = [];
   const cancelled = [];
+  // Orders cancelled because another filled, by the ID of the one that filled
+  const cancelledWith = new Map();
   const quotes = new Map();
 
   for (const order of pending) {
-    if (now - new Date(order.timestamp) > LIMIT_ORDER_VALIDITY_DAYS * MS_PER_DAY) {
+    // An earlier fill in this run may already have cancelled it
+    if (order.status !== 'PENDING') continue;
+
+    const expiresAt = order.expiresAt
+      ? new Date(order.expiresAt)
+      : new Date(new Date(order.timestamp).getTime() + LIMIT_ORDER_VALIDITY_DAYS * MS_PER_DAY);
+    if (now > expiresAt) {
       order.status = 'CANCELLED';
-      order.cancelReason = `Expired: limit price was not reached within ${LIMIT_ORDER_VALIDITY_DAYS} days`;
+      order.cancelReason = isExitOrder(order)
+        ? 'Expired: the price was not reached within a year'
+        : `Expired: limit price was not reached within ${LIMIT_ORDER_VALIDITY_DAYS} days`;
       cancelled.push(order);
       continue;
     }
@@ -529,11 +647,14 @@ tradingAccountSchema.methods.processPendingOrders = async function(now = new Dat
       }
     }
 
-    if (!isLimitPriceReached(order, quote.currentPrice)) continue;
+    if (!isTriggerReached(order, quote.currentPrice)) continue;
 
     try {
       await this.executeOrder(order.id, { quote });
       filled.push(order);
+      if (this.$locals.cancelledByFill.length > 0) {
+        cancelledWith.set(order.id, [...this.$locals.cancelledByFill]);
+      }
     } catch (error) {
       order.status = 'CANCELLED';
       order.cancelReason = error.message;
@@ -545,11 +666,13 @@ tradingAccountSchema.methods.processPendingOrders = async function(now = new Dat
     await this.save();
   }
 
-  return { filled, cancelled };
+  return { filled, cancelled, cancelledWith };
 };
 
-tradingAccountSchema.statics.isLimitPriceReached = isLimitPriceReached;
+tradingAccountSchema.statics.isTriggerReached = isTriggerReached;
+tradingAccountSchema.statics.isLimitPriceReached = isTriggerReached;
 tradingAccountSchema.statics.LIMIT_ORDER_VALIDITY_DAYS = LIMIT_ORDER_VALIDITY_DAYS;
+tradingAccountSchema.statics.EXIT_ORDER_VALIDITY_DAYS = EXIT_ORDER_VALIDITY_DAYS;
 
 // Update holding prices method
 tradingAccountSchema.methods.updateHoldingPrices = async function() {

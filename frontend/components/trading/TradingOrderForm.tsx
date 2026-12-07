@@ -19,7 +19,21 @@ import {
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { useToast } from '@/components/ui/use-toast';
+import { toast as showToast } from 'sonner';
+
+// This form's messages, shown with the toaster the rest of the app uses. (The
+// toast system it used before was never displayed, so they were not seen.)
+const useToast = () => ({
+  toast: ({ title, description, variant }: {
+    title?: string;
+    description?: string;
+    variant?: 'default' | 'destructive';
+    action?: React.ReactNode;
+  }) => {
+    if (variant === 'destructive') showToast.error(title, { description });
+    else showToast(title, { description });
+  },
+});
 import { Loader2, Search, AlertTriangle, TrendingUp, TrendingDown, Play, Pause, Circle, RefreshCw, Activity } from 'lucide-react';
 import {
   getStockDetails,
@@ -69,7 +83,10 @@ export default function TradingOrderForm({
   const [loading, setLoading] = useState(false);
   const [stockSymbol, setStockSymbol] = useState<string | null>(null);
   const [stockDetails, setStockDetails] = useState<Stock | null>(null);
-  const [orderType, setOrderType] = useState<'MARKET' | 'LIMIT'>('MARKET');
+  const [orderType, setOrderType] = useState<'MARKET' | 'LIMIT' | 'STOP_LOSS'>('MARKET');
+  // Optional stop-loss and target, placed automatically once a buy fills
+  const [stopLossInput, setStopLossInput] = useState('');
+  const [targetInput, setTargetInput] = useState('');
   const [tradeType, setTradeType] = useState<'BUY' | 'SELL'>('BUY');
   const [quantity, setQuantity] = useState('');
   const [price, setPrice] = useState('');
@@ -470,12 +487,10 @@ export default function TradingOrderForm({
     }
   }, [marketStatus, stockSymbol]);
 
-  // Clear validation error when relevant fields change
+  // Clear a validation error once the user changes something it was about
   useEffect(() => {
-    if (validationError) {
-      setValidationError(null);
-    }
-  }, [stockSymbol, tradeType, quantity, price, orderType, validationError]);
+    setValidationError(null);
+  }, [stockSymbol, quantity, price, orderType, stopLossInput, targetInput]);
 
   // Get holding for current stock if it exists
   const getCurrentHolding = () => {
@@ -671,7 +686,7 @@ export default function TradingOrderForm({
   };
 
   // Fixed validateOrder function to use trading account balance
-  const validateOrder = () => {
+  const validateOrder = (side: 'BUY' | 'SELL' = tradeType) => {
     if (!stockDetails) {
       setValidationError('Please search and select a stock');
       return false;
@@ -703,12 +718,37 @@ export default function TradingOrderForm({
       ? currentPrice 
       : parseFloat(price);
       
-    if (orderType === 'LIMIT' && (isNaN(priceNum) || priceNum <= 0)) {
-      setValidationError('Please enter a valid price');
+    if ((orderType === 'LIMIT' || orderType === 'STOP_LOSS') && (isNaN(priceNum) || priceNum <= 0)) {
+      setValidationError(orderType === 'STOP_LOSS' ? 'Please enter a stop-loss price' : 'Please enter a valid price');
       return false;
     }
 
-    if (tradeType === 'BUY') {
+    if (orderType === 'STOP_LOSS') {
+      if (side === 'BUY') {
+        setValidationError('A stop-loss sells shares you own. Choose Sell, or add a stop-loss to a buy instead.');
+        return false;
+      }
+      if (priceNum >= currentPrice) {
+        setValidationError(`Stop-loss price must be below the current price of ${formatCurrency(currentPrice)}`);
+        return false;
+      }
+    }
+
+    // A buy's stop-loss and target, measured against what it pays
+    if (side === 'BUY' && orderType !== 'STOP_LOSS') {
+      const stopLoss = stopLossInput ? parseFloat(stopLossInput) : null;
+      const target = targetInput ? parseFloat(targetInput) : null;
+      if (stopLoss !== null && (isNaN(stopLoss) || stopLoss <= 0 || stopLoss >= priceNum)) {
+        setValidationError(`Stop-loss must be below the buy price of ${formatCurrency(priceNum)}`);
+        return false;
+      }
+      if (target !== null && (isNaN(target) || target <= priceNum)) {
+        setValidationError(`Target must be above the buy price of ${formatCurrency(priceNum)}`);
+        return false;
+      }
+    }
+
+    if (side === 'BUY') {
       const totalCost = quantityNum * priceNum;
       // Use trading account balance instead of walletBalance prop
       const availableBalance = tradingAccount?.walletBalance || walletBalance || 0;
@@ -720,7 +760,7 @@ export default function TradingOrderForm({
     }
 
     // For SELL orders, check if user has sufficient holdings
-    if (tradeType === 'SELL') {
+    if (side === 'SELL') {
       const holding = getCurrentHolding();
       if (!holding || holding.quantity < quantityNum) {
         const availableQuantity = holding ? holding.quantity : 0;
@@ -733,8 +773,8 @@ export default function TradingOrderForm({
   };
 
   // Fixed handlePlaceOrder function to use real-time price for market orders
-  const handlePlaceOrder = async () => {
-    if (!validateOrder()) return;
+  const handlePlaceOrder = async (side: 'BUY' | 'SELL' = tradeType) => {
+    if (!validateOrder(side)) return;
 
     const quantityNum = parseInt(quantity);
     
@@ -760,11 +800,13 @@ export default function TradingOrderForm({
     setOrderDetails({
       symbol: stockDetails!.symbol,
       stockId: stockId,
-      type: tradeType,
+      type: side,
       quantity: quantityNum,
       price: priceNum,
       totalValue,
-      orderType
+      orderType,
+      stopLossPrice: side === 'BUY' && orderType !== 'STOP_LOSS' && stopLossInput ? parseFloat(stopLossInput) : null,
+      targetPrice: side === 'BUY' && orderType !== 'STOP_LOSS' && targetInput ? parseFloat(targetInput) : null,
     });
     setShowConfirmation(true);
   };
@@ -815,27 +857,39 @@ export default function TradingOrderForm({
         orderPayload.stock = orderDetails.stockId;
       }
       
-      if (orderDetails.orderType === 'LIMIT') {
+      if (orderDetails.orderType === 'LIMIT' || orderDetails.orderType === 'STOP_LOSS') {
         orderPayload.price = orderDetails.price;
       } else {
         // For market orders, explicitly set the current price
         orderPayload.price = finalPrice;
       }
       
+      if (orderDetails.stopLossPrice) orderPayload.stopLossPrice = orderDetails.stopLossPrice;
+      if (orderDetails.targetPrice) orderPayload.targetPrice = orderDetails.targetPrice;
+
       const placedOrder: any = await placeOrder(orderPayload);
 
-      // A limit order that has not reached its price yet is saved as pending
-      // and fills later, so don't report it as bought or sold.
-      if (placedOrder?.status === 'PENDING') {
+      const exitsText = [
+        orderDetails.stopLossPrice ? `stop-loss at ₹${Number(orderDetails.stopLossPrice).toFixed(2)}` : null,
+        orderDetails.targetPrice ? `target at ₹${Number(orderDetails.targetPrice).toFixed(2)}` : null,
+      ].filter(Boolean).join(' and ');
+
+      // Waiting orders have not bought or sold anything yet
+      if (placedOrder?.status === 'PENDING' && orderDetails.orderType === 'STOP_LOSS') {
+        toast({
+          title: 'Stop-loss set',
+          description: `Your ${orderDetails.quantity} ${orderDetails.symbol} shares will be sold if the price falls to ₹${Number(orderDetails.price).toFixed(2)}. You can cancel it from your order history.`,
+        });
+      } else if (placedOrder?.status === 'PENDING') {
         toast({
           title: 'Limit order placed',
-          description: `${orderDetails.type === 'BUY' ? 'Buy' : 'Sell'} ${orderDetails.quantity} ${orderDetails.symbol} will execute when the price reaches ₹${Number(orderDetails.price).toFixed(2)}. You can cancel it from your order history.`,
+          description: `${orderDetails.type === 'BUY' ? 'Buy' : 'Sell'} ${orderDetails.quantity} ${orderDetails.symbol} will execute when the price reaches ₹${Number(orderDetails.price).toFixed(2)}.${exitsText ? ` Your ${exitsText} will be placed once it fills.` : ''} You can cancel it from your order history.`,
         });
       } else {
         const filledPrice = Number(placedOrder?.executedPrice) > 0 ? Number(placedOrder.executedPrice) : finalPrice;
         toast({
           title: 'Success',
-          description: `${orderDetails.type === 'BUY' ? 'Bought' : 'Sold'} ${orderDetails.quantity} ${orderDetails.symbol} @ ₹${filledPrice.toFixed(2)}`,
+          description: `${orderDetails.type === 'BUY' ? 'Bought' : 'Sold'} ${orderDetails.quantity} ${orderDetails.symbol} @ ₹${filledPrice.toFixed(2)}${exitsText ? `. Your ${exitsText} ${orderDetails.stopLossPrice && orderDetails.targetPrice ? 'are' : 'is'} now active.` : ''}`,
         });
       }
 
@@ -846,6 +900,8 @@ export default function TradingOrderForm({
       setLastMarketPrice(null);
       setQuantity('');
       setPrice('');
+      setStopLossInput('');
+      setTargetInput('');
       setSearchQuery('');
       setShowConfirmation(false);
       setValidationError(null);
@@ -1114,28 +1170,38 @@ export default function TradingOrderForm({
                     {/* Order Type Selection */}
                     <div className="space-y-2">
                       <Label>Order Type</Label>
-                      <div className="flex gap-3">
+                      <div className="grid grid-cols-3 gap-2">
                         <Button
                           type="button"
                           variant={orderType === 'MARKET' ? 'default' : 'outline'}
                           onClick={() => setOrderType('MARKET')}
-                          className="flex-1"
                         >
-                          Market Order
+                          Market
                         </Button>
                         <Button
                           type="button"
                           variant={orderType === 'LIMIT' ? 'default' : 'outline'}
                           onClick={() => setOrderType('LIMIT')}
-                          className="flex-1"
                         >
-                          Limit Order
+                          Limit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant={orderType === 'STOP_LOSS' ? 'default' : 'outline'}
+                          onClick={() => {
+                            setOrderType('STOP_LOSS');
+                            setPrice('');
+                          }}
+                        >
+                          Stop-loss
                         </Button>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {orderType === 'MARKET' 
+                        {orderType === 'MARKET'
                           ? 'Market orders execute immediately at the current market price.'
-                          : 'Limit orders execute only at your specified price or better.'}
+                          : orderType === 'LIMIT'
+                            ? 'Limit orders execute only at your specified price or better.'
+                            : 'A stop-loss sells shares you own at the market price if the price falls to your trigger price. Place it with Sell.'}
                       </p>
                     </div>
 
@@ -1154,7 +1220,7 @@ export default function TradingOrderForm({
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="price">
-                          {orderType === 'MARKET' ? 'Market Price' : 'Limit Price'}
+                          {orderType === 'MARKET' ? 'Market Price' : orderType === 'LIMIT' ? 'Limit Price' : 'Trigger Price'}
                         </Label>
                         <Input
                           id="price"
@@ -1163,7 +1229,7 @@ export default function TradingOrderForm({
                           onChange={(e) => setPrice(e.target.value)}
                           min="0.01"
                           step="0.01"
-                          placeholder={orderType === 'MARKET' ? "Market price" : "Enter limit price"}
+                          placeholder={orderType === 'MARKET' ? "Market price" : orderType === 'LIMIT' ? "Enter limit price" : "Sell if price falls to"}
                           disabled={loading || orderType === 'MARKET'}
                           className={orderType === 'MARKET' ? "bg-muted" : ""}
                         />
@@ -1174,6 +1240,45 @@ export default function TradingOrderForm({
                         )}
                       </div>
                     </div>
+
+                    {orderType !== 'STOP_LOSS' && (
+                      <div className="space-y-3 rounded-lg border p-3">
+                        <div>
+                          <Label>Protect a buy (optional)</Label>
+                          <p className="text-xs text-muted-foreground">
+                            Once a buy fills, these become sell orders for the shares bought. Whichever price is reached first sells them and cancels the other. Not used when selling.
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="space-y-1">
+                            <Label htmlFor="stop-loss" className="text-sm">Stop-loss</Label>
+                            <Input
+                              id="stop-loss"
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              placeholder="Sell if it falls to"
+                              value={stopLossInput}
+                              onChange={(e) => setStopLossInput(e.target.value)}
+                              disabled={loading}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor="target" className="text-sm">Target</Label>
+                            <Input
+                              id="target"
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              placeholder="Sell if it rises to"
+                              value={targetInput}
+                              onChange={(e) => setTargetInput(e.target.value)}
+                              disabled={loading}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {tradeType === 'SELL' && currentHolding && (
                       <div className={`p-3 rounded-lg border ${isDarkMode ? "bg-blue-900/20 border-blue-800" : "bg-blue-50 border-blue-200"}`}>
@@ -1191,7 +1296,7 @@ export default function TradingOrderForm({
                     {quantity && (
                       <div className={`text-sm ${isDarkMode ? "text-slate-400" : "text-gray-600"}`}>
                         Total Value: {formatCurrency(parseFloat(quantity) * (
-                          orderType === 'LIMIT' && price ? parseFloat(price) :
+                          (orderType === 'LIMIT' || orderType === 'STOP_LOSS') && price ? parseFloat(price) :
                           marketStatus === 'closed' && lastMarketPrice !== null ? lastMarketPrice : 
                           realTimeData ? realTimeData.currentPrice : (stockDetails as Stock).currentPrice
                         ))}
@@ -1214,14 +1319,17 @@ export default function TradingOrderForm({
 
                     <div className="flex gap-3">
                       <Button 
+                        type="button"
                         onClick={() => {
                           setTradeType('BUY');
-                          // Use last market price if market is closed, otherwise use current price
-                          const currentPrice = marketStatus === 'closed' && lastMarketPrice !== null 
-                            ? lastMarketPrice 
-                            : realTimeData ? realTimeData.currentPrice : (stockDetails as Stock).currentPrice;
-                          setPrice(currentPrice.toFixed(2));
-                          setShowConfirmation(true);
+                          // A market order uses the current price; a limit or stop-loss keeps the price entered
+                          if (orderType === 'MARKET') {
+                            const currentPrice = marketStatus === 'closed' && lastMarketPrice !== null
+                              ? lastMarketPrice
+                              : realTimeData ? realTimeData.currentPrice : (stockDetails as Stock).currentPrice;
+                            setPrice(currentPrice.toFixed(2));
+                          }
+                          handlePlaceOrder('BUY');
                         }}
                         className="flex-1 bg-green-600 hover:bg-green-700"
                         disabled={loading || !quantity || !apiHealth}
@@ -1230,14 +1338,17 @@ export default function TradingOrderForm({
                         Buy
                       </Button>
                       <Button 
+                        type="button"
                         onClick={() => {
                           setTradeType('SELL');
-                          // Use last market price if market is closed, otherwise use current price
-                          const currentPrice = marketStatus === 'closed' && lastMarketPrice !== null 
-                            ? lastMarketPrice 
-                            : realTimeData ? realTimeData.currentPrice : (stockDetails as Stock).currentPrice;
-                          setPrice(currentPrice.toFixed(2));
-                          setShowConfirmation(true);
+                          // A market order uses the current price; a limit or stop-loss keeps the price entered
+                          if (orderType === 'MARKET') {
+                            const currentPrice = marketStatus === 'closed' && lastMarketPrice !== null
+                              ? lastMarketPrice
+                              : realTimeData ? realTimeData.currentPrice : (stockDetails as Stock).currentPrice;
+                            setPrice(currentPrice.toFixed(2));
+                          }
+                          handlePlaceOrder('SELL');
                         }}
                         className="flex-1 bg-red-600 hover:bg-red-700"
                         disabled={loading || !quantity || !apiHealth}
@@ -1307,16 +1418,28 @@ export default function TradingOrderForm({
                 </div>
                 <div className="flex justify-between">
                   <span>Order Type:</span>
-                  <Badge variant="outline">{orderDetails.orderType}</Badge>
+                  <Badge variant="outline">{orderDetails.orderType === 'STOP_LOSS' ? 'STOP-LOSS' : orderDetails.orderType}</Badge>
                 </div>
                 <div className="flex justify-between">
                   <span>Quantity:</span>
                   <span>{orderDetails.quantity}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Price:</span>
+                  <span>{orderDetails.orderType === 'STOP_LOSS' ? 'Sell if price falls to:' : 'Price:'}</span>
                   <span>{formatCurrency(orderDetails.price)}</span>
                 </div>
+                {orderDetails.stopLossPrice ? (
+                  <div className="flex justify-between">
+                    <span>Stop-loss after it fills:</span>
+                    <span>{formatCurrency(orderDetails.stopLossPrice)}</span>
+                  </div>
+                ) : null}
+                {orderDetails.targetPrice ? (
+                  <div className="flex justify-between">
+                    <span>Target after it fills:</span>
+                    <span>{formatCurrency(orderDetails.targetPrice)}</span>
+                  </div>
+                ) : null}
                 <div className="flex justify-between">
                   <span>Market Status:</span>
                   <Badge variant={marketStatus === 'open' ? 'default' : 'secondary'}>
