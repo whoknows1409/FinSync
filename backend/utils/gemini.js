@@ -158,36 +158,210 @@ class GeminiAPI {
     }
   }
 
-  async sendMessage(userMessage, conversationHistory = []) {
+  // The full conversation sent to the model for one chat message.
+  //
+  // The instructions and the user's financial data go in an opening exchange
+  // rather than a system instruction, because every Gemini model accepts that.
+  // `context` is optional: without it the assistant answers generally.
+  buildChatContents(userMessage, conversationHistory = [], context = null) {
+    const instructions = [
+      'You are Finsync AI, the financial assistant inside the FinSync app. You help with personal finance, budgeting, saving, investing and stock analysis.',
+      'Be professional, accurate and concise, and give practical, actionable advice.',
+      context
+        ? 'Below is this user\'s own data from the app. Use it to make your answers specific to them, quoting their actual figures where relevant. Do not invent figures that are not in it; if it does not cover what they ask, say so. Do not recite the data unless asked.'
+        : 'If you do not know something, say so rather than guessing.',
+      'The paper trading account holds virtual money for practice, not real investments.',
+    ].join(' ');
+
+    const opening = context ? `${instructions}\n\n${context}` : instructions;
+
+    return [
+      { role: 'user', parts: [{ text: opening }] },
+      { role: 'model', parts: [{ text: 'Understood. I will use this to give personalised answers.' }] },
+      ...this.normalizeHistory(conversationHistory),
+      { role: 'user', parts: [{ text: userMessage }] },
+    ];
+  }
+
+  // Earlier turns of the chat, as sent by the browser. Only the text of the
+  // last few turns is kept, and consecutive turns by the same side are joined.
+  normalizeHistory(conversationHistory) {
+    const MAX_TURNS = 20;
+    const MAX_CHARS_PER_TURN = 4000;
+
+    const turns = [];
+    for (const item of Array.isArray(conversationHistory) ? conversationHistory : []) {
+      const role = item?.role === 'user' ? 'user' : item?.role === 'model' || item?.role === 'assistant' ? 'model' : null;
+      const text = (Array.isArray(item?.parts) ? item.parts : [])
+        .map(part => (typeof part?.text === 'string' ? part.text : ''))
+        .join('')
+        .slice(0, MAX_CHARS_PER_TURN);
+      if (!role || !text.trim()) continue;
+
+      const previous = turns[turns.length - 1];
+      if (previous && previous.role === role) {
+        previous.parts[0].text += `\n\n${text}`;
+      } else {
+        turns.push({ role, parts: [{ text }] });
+      }
+    }
+
+    const recent = turns.slice(-MAX_TURNS);
+    // After the opening exchange the next turn should be the user's
+    while (recent.length > 0 && recent[0].role === 'model') recent.shift();
+    return recent;
+  }
+
+  async sendMessage(userMessage, conversationHistory = [], { context = null } = {}) {
     try {
-      // Add system context for financial advice
-      const systemMessage = {
-        role: 'model',
-        parts: [{ text: 'You are Finsync AI, a helpful financial assistant. You provide advice on personal finance, budgeting, investing, and stock analysis. Always be professional, accurate, and helpful. If you don\'t know something, say so rather than guessing. Keep responses concise and actionable.' }]
-      };
+      const response = await this.makeRequest(this.buildChatContents(userMessage, conversationHistory, context));
 
-      // Create the conversation with system context
-      const messages = [
-        systemMessage,
-        ...conversationHistory,
-        {
-          role: 'user',
-          parts: [{ text: userMessage }]
-        }
-      ];
-
-      const response = await this.makeRequest(messages);
-      
-      logger.logBusiness('gemini_chat', {
-        userMessage: userMessage.substring(0, 100),
-        responseLength: response.length,
-      });
+      logger.logBusiness('gemini_chat', { responseLength: response.length });
 
       return response;
     } catch (error) {
       logger.error('Gemini chat error:', error);
       throw error;
     }
+  }
+
+  // Like sendMessage, but calls onText with each piece of the answer as the
+  // model writes it, and returns the whole answer at the end.
+  //
+  // If streaming is not available (the configured URL is not a generateContent
+  // endpoint, or the stream answer cannot be read) the whole answer is fetched
+  // in one go and passed to onText at once, so the caller works the same.
+  async streamMessage(userMessage, conversationHistory = [], { context = null, signal, onText = () => {} } = {}) {
+    const contents = this.buildChatContents(userMessage, conversationHistory, context);
+    const streamUrl = this.baseUrl.includes(':generateContent')
+      ? `${this.baseUrl.replace(':generateContent', ':streamGenerateContent')}${this.baseUrl.includes('?') ? '&' : '?'}alt=sse`
+      : null;
+
+    if (!this.apiKey) {
+      throw new Error('Gemini API key not configured. Please check your environment variables.');
+    }
+
+    if (!streamUrl) {
+      const text = await this.makeRequest(contents);
+      onText(text);
+      return text;
+    }
+
+    const maxRetries = 3;
+    for (let attempt = 0; ; attempt++) {
+      const response = await this.openStream(streamUrl, contents, signal);
+
+      // Busy or rate limited before anything was written: wait and try again
+      if ((response.status === 429 || response.status === 503) && attempt < maxRetries) {
+        await response.body?.cancel().catch(() => {});
+        await this.wait(1000 * 2 ** attempt + Math.random() * 1000, signal);
+        continue;
+      }
+
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        const message = detail?.error?.message || `status ${response.status}`;
+        if (response.status === 429) throw new Error('Rate limit exceeded. Please try again later.');
+        if (response.status === 503) throw new Error('Service unavailable (503). Please try again.');
+        if (response.status === 401 || response.status === 403) {
+          throw new Error('Invalid Gemini API key. Please check your configuration.');
+        }
+        throw new Error(`Failed to get response from Gemini API: ${message}`);
+      }
+
+      const text = await this.readStream(response, onText);
+      logger.logBusiness('gemini_chat', { responseLength: text.length, streamed: true });
+      return text;
+    }
+  }
+
+  async openStream(url, contents, signal) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
+      body: JSON.stringify({
+        contents,
+        generationConfig: { temperature: 0.7, topK: 40, topP: 0.95, maxOutputTokens: 8192 },
+        safetySettings: [
+          'HARM_CATEGORY_HARASSMENT',
+          'HARM_CATEGORY_HATE_SPEECH',
+          'HARM_CATEGORY_SEXUALLY_EXPLICIT',
+          'HARM_CATEGORY_DANGEROUS_CONTENT',
+        ].map(category => ({ category, threshold: 'BLOCK_MEDIUM_AND_ABOVE' })),
+      }),
+      signal,
+    });
+  }
+
+  wait(milliseconds, signal) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, milliseconds);
+      signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(signal.reason || new Error('aborted'));
+      }, { once: true });
+    });
+  }
+
+  // The visible text of one GenerateContentResponse (thought summaries left out)
+  static textOf(chunk) {
+    const parts = chunk?.candidates?.[0]?.content?.parts || [];
+    return parts.filter(part => typeof part.text === 'string' && !part.thought).map(part => part.text).join('');
+  }
+
+  // Reads the answer as it arrives. Gemini sends server-sent events, each with
+  // one GenerateContentResponse; a plain JSON body (one response or a list of
+  // them) is accepted too.
+  async readStream(response, onText) {
+    let fullText = '';
+    let blockedReason = null;
+
+    const take = chunk => {
+      blockedReason = chunk?.promptFeedback?.blockReason || blockedReason;
+      const text = GeminiAPI.textOf(chunk);
+      if (text) {
+        fullText += text;
+        onText(text);
+      }
+    };
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('text/event-stream')) {
+      const body = await response.json();
+      for (const chunk of Array.isArray(body) ? body : [body]) take(chunk);
+    } else {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      const handleEvent = block => {
+        const data = block
+          .split(/\r?\n/)
+          .filter(line => line.startsWith('data:'))
+          .map(line => line.slice(5).replace(/^ /, ''))
+          .join('\n');
+        if (!data || data === '[DONE]') return;
+        take(JSON.parse(data));
+      };
+
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split(/\r?\n\r?\n/);
+        buffer = events.pop();
+        events.forEach(handleEvent);
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) handleEvent(buffer);
+    }
+
+    if (!fullText) {
+      throw new Error(blockedReason
+        ? 'The AI could not answer that message. Please rephrase it.'
+        : 'Empty or invalid response from Gemini API');
+    }
+    return fullText;
   }
 
   async analyzeStockSentiment(stockSymbol, newsData) {

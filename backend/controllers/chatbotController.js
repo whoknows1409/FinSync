@@ -8,6 +8,7 @@ const FinancialGoal = require('../models/FinancialGoal');
 const ChatHistory = require('../models/ChatHistory');
 const RecurringTransaction = require('../models/RecurringTransaction');
 const mongoose = require('mongoose');
+const { buildChatContext } = require('../services/chatContext');
 
 // Dynamically require gemini module to avoid duplicate declaration issues
 let geminiModule;
@@ -27,6 +28,47 @@ try {
   };
 }
 
+// The user's financial summary for the assistant. A chat still works without
+// it, so a failure here is logged and the message is sent without context.
+async function financialContextFor(userId) {
+  try {
+    return await buildChatContext(userId);
+  } catch (error) {
+    logger.error(`Could not build chat context: ${error.message}`);
+    return null;
+  }
+}
+
+// A short title for a new chat, from its first question and answer
+async function generateChatTitle(message, response) {
+  try {
+    const prompt = `Based on the following conversation, generate a concise title (4-5 words) that summarizes the main topic. The title should be related to finance, budgeting, investing, or financial planning. Only return the title, nothing else.\n\nConversation:\nuser: ${message}\nassistant: ${response.slice(0, 2000)}`;
+    const title = (await geminiModule.sendMessage(prompt, [])).trim().replace(/["'`*#]/g, '');
+    return title.split(/\s+/).slice(0, 5).join(' ');
+  } catch (titleError) {
+    logger.error('Error generating title:', titleError);
+    return message.split(' ').slice(0, 4).join(' ');
+  }
+}
+
+// Status code and wording for an AI failure
+function describeAiFailure(error) {
+  const text = error?.message || '';
+  if (text.includes('Rate limit') || text.includes('429')) {
+    return { status: 429, message: 'Too many requests. Please try again in a moment.' };
+  }
+  if (text.includes('503') || text.includes('Service unavailable')) {
+    return { status: 503, message: 'AI service temporarily unavailable. Please try again.' };
+  }
+  if (text.includes('API key')) {
+    return { status: 500, message: 'AI service configuration error. Please contact support.' };
+  }
+  if (text.includes('could not answer')) {
+    return { status: 422, message: text };
+  }
+  return { status: 500, message: 'Failed to get AI response. Please try again.' };
+}
+
 // @desc    Send message to chatbot
 // @route   POST /api/v1/chatbot/query
 // @access  Private
@@ -41,41 +83,14 @@ const sendMessage = async (req, res) => {
       });
     }
 
-    // Get user's financial context for better responses
-    const userContext = await getUserFinancialContext(req.user._id);
-
-    // Enhance the message with user context if relevant
-    const enhancedMessage = enhanceMessageWithContext(message, userContext);
-
-    // Send to Gemini API with retry logic built-in
-    const response = await geminiModule.sendMessage(enhancedMessage, conversationHistory);
+    // The assistant gets the user's financial summary with every message
+    const context = await financialContextFor(req.user._id);
+    const response = await geminiModule.sendMessage(message, conversationHistory, { context });
 
     // Generate title only on first user message if requested
-    let title = null;
-    if (options.generateTitle && conversationHistory.length <= 2) {
-      try {
-        // Generate title from the conversation
-        const messages = [
-          { role: 'user', content: message },
-          { role: 'assistant', content: response }
-        ];
-        const prompt = `Based on the following conversation, generate a concise title (4-5 words) that summarizes the main topic. The title should be related to finance, budgeting, investing, or financial planning. Only return the title, nothing else.\n\nConversation:\n${messages.map(msg => `${msg.role}: ${msg.content}`).join('\n')}`;
-        
-        title = await geminiModule.sendMessage(prompt, []);
-        
-        // Clean the title
-        title = title.trim().replace(/[\"'`]/g, '');
-        const words = title.split(' ');
-        if (words.length > 5) {
-          title = words.slice(0, 5).join(' ');
-        }
-      } catch (titleError) {
-        logger.error('Error generating title:', titleError);
-        // Fallback to first few words of message
-        const words = message.split(' ');
-        title = words.slice(0, 4).join(' ');
-      }
-    }
+    const title = options.generateTitle && conversationHistory.length <= 2
+      ? await generateChatTitle(message, response)
+      : null;
 
     logger.logBusiness('chatbot_query', {
       userId: req.user._id,
@@ -94,33 +109,79 @@ const sendMessage = async (req, res) => {
     });
   } catch (error) {
     logger.logError(error, req);
-    
-    // Handle specific Gemini API errors
-    if (error.message.includes('Rate limit') || error.message.includes('429')) {
-      return res.status(429).json({
-        success: false,
-        message: 'Too many requests. Please try again in a moment.',
-      });
-    }
-    
-    if (error.message.includes('503') || error.message.includes('Service unavailable')) {
-      return res.status(503).json({
-        success: false,
-        message: 'AI service temporarily unavailable. Please try again.',
-      });
-    }
-    
-    if (error.message.includes('API key')) {
-      return res.status(500).json({
-        success: false,
-        message: 'AI service configuration error. Please contact support.',
-      });
-    }
+    const failure = describeAiFailure(error);
+    res.status(failure.status).json({ success: false, message: failure.message });
+  }
+};
 
-    res.status(500).json({
-      success: false,
-      message: 'Failed to get AI response. Please try again.',
+// @desc    Send message to chatbot and stream the answer as it is written
+// @route   POST /api/v1/chatbot/query/stream
+// @access  Private
+//
+// Answers with server-sent events:
+//   event: chunk  data: { text }                         a piece of the answer
+//   event: done   data: { response, title, timestamp }   the whole answer
+//   event: error  data: { status, message }              it failed
+const streamMessage = async (req, res) => {
+  const { message, conversationHistory = [], options = {} } = req.body;
+
+  if (!message || message.trim().length === 0) {
+    return res.status(400).json({ success: false, message: 'Message is required' });
+  }
+
+  // Stop asking the model if the user closes the page or presses stop
+  const upstream = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) upstream.abort();
+  });
+
+  res.status(200).set({
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    // no-transform stops proxies and compression from holding the answer back
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.flushHeaders();
+
+  const send = (event, data) => {
+    if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+  // Proxies close connections that stay silent for too long, so keep this one
+  // alive while the model is still thinking
+  const keepAlive = setInterval(() => {
+    if (!res.writableEnded) res.write(': keep-alive\n\n');
+  }, 10000);
+
+  try {
+    const context = await financialContextFor(req.user._id);
+    const response = await geminiModule.streamMessage(message, conversationHistory, {
+      context,
+      signal: upstream.signal,
+      onText: text => send('chunk', { text }),
     });
+
+    const title = options.generateTitle && conversationHistory.length <= 2
+      ? await generateChatTitle(message, response)
+      : null;
+
+    logger.logBusiness('chatbot_query', {
+      userId: req.user._id,
+      messageLength: message.length,
+      responseLength: response.length,
+      titleGenerated: !!title,
+      streamed: true,
+    });
+
+    send('done', { response, title, timestamp: new Date().toISOString() });
+  } catch (error) {
+    if (!upstream.signal.aborted) {
+      logger.logError(error, req);
+      send('error', describeAiFailure(error));
+    }
+  } finally {
+    clearInterval(keepAlive);
+    if (!res.writableEnded) res.end();
   }
 };
 
@@ -758,60 +819,9 @@ const getUserFinancialContext = async (userId) => {
   }
 };
 
-// Helper function to enhance message with user context
-const enhanceMessageWithContext = (message, context) => {
-  const lowerMessage = message.toLowerCase();
-  
-  // Add relevant context based on message content
-  if (lowerMessage.includes('budget') || lowerMessage.includes('spending')) {
-    let recurringInfo = '';
-    if (context.recurring.count > 0) {
-      recurringInfo = ` I have ${context.recurring.activeCount} recurring transactions: ${context.recurring.totalMonthlyExpenses > 0 ? `monthly recurring expenses ₹${context.recurring.totalMonthlyExpenses.toLocaleString()}` : ''}${context.recurring.totalMonthlyIncome > 0 ? `, monthly recurring income ₹${context.recurring.totalMonthlyIncome.toLocaleString()}` : ''}.`;
-    }
-    return `${message}\n\nMy current financial situation: Monthly income ₹${context.transactions.totalIncome.toLocaleString()}, expenses ₹${context.transactions.totalExpenses.toLocaleString()}, with ${context.budgets.overBudgetCount} categories over budget.${recurringInfo} All-time income: ₹${context.historicalData.allTime.income.toLocaleString()}, all-time expenses: ₹${context.historicalData.allTime.expenses.toLocaleString()}.`;
-  }
-  
-  if (lowerMessage.includes('income') || lowerMessage.includes('expense')) {
-    return `${message}\n\nMy financial history: Current month - Income: ₹${context.historicalData.currentMonth.income.toLocaleString()}, Expenses: ₹${context.historicalData.currentMonth.expenses.toLocaleString()}. Previous month - Income: ₹${context.historicalData.oneMonthAgo.income.toLocaleString()}, Expenses: ₹${context.historicalData.oneMonthAgo.expenses.toLocaleString()}. All-time - Income: ₹${context.historicalData.allTime.income.toLocaleString()}, Expenses: ₹${context.historicalData.allTime.expenses.toLocaleString()}.`;
-  }
-  
-  if (lowerMessage.includes('trend') || lowerMessage.includes('history') || lowerMessage.includes('past')) {
-    return `${message}\n\nMy financial trends: 
-    - 3 months ago: Income ₹${context.historicalData.threeMonthsAgo.income.toLocaleString()}, Expenses ₹${context.historicalData.threeMonthsAgo.expenses.toLocaleString()}
-    - 2 months ago: Income ₹${context.historicalData.twoMonthsAgo.income.toLocaleString()}, Expenses ₹${context.historicalData.twoMonthsAgo.expenses.toLocaleString()}
-    - 1 month ago: Income ₹${context.historicalData.oneMonthAgo.income.toLocaleString()}, Expenses ₹${context.historicalData.oneMonthAgo.expenses.toLocaleString()}
-    - Current month: Income ₹${context.historicalData.currentMonth.income.toLocaleString()}, Expenses ₹${context.historicalData.currentMonth.expenses.toLocaleString()}`;
-  }
-  
-  if (lowerMessage.includes('goal') || lowerMessage.includes('save')) {
-    return `${message}\n\nI have ${context.goals.activeCount} active financial goals with an average progress of ${context.goals.avgProgress}%.`;
-  }
-  
-  if (lowerMessage.includes('category') || lowerMessage.includes('categorize')) {
-    return `${message}\n\nMy top spending categories are: ${context.transactions.topCategories.join(', ')}.`;
-  }
-  
-  // Add recurring expenses context for subscription and bill queries
-  if (lowerMessage.includes('subscription') || lowerMessage.includes('recurring') || 
-      lowerMessage.includes('bill') || lowerMessage.includes('monthly payment')) {
-    if (context.recurring.count > 0) {
-      const topExpenses = context.recurring.expenses
-        .sort((a, b) => b.monthlyEquivalent - a.monthlyEquivalent)
-        .slice(0, 5)
-        .map(r => `${r.description} (₹${r.monthlyEquivalent.toLocaleString()}/${r.frequency === 'monthly' ? 'month' : r.frequency})`)
-        .join(', ');
-      
-      return `${message}\n\nMy recurring transactions: Total monthly recurring expenses ₹${context.recurring.totalMonthlyExpenses.toLocaleString()}, monthly recurring income ₹${context.recurring.totalMonthlyIncome.toLocaleString()}. I have ${context.recurring.activeCount} active recurring transactions${topExpenses ? `: ${topExpenses}` : ''}.`;
-    } else {
-      return `${message}\n\nNote: I don't have any recurring transactions set up yet.`;
-    }
-  }
-  
-  return message;
-};
-
 module.exports = {
   sendMessage,
+  streamMessage,
   getFinancialInsights,
   getBudgetAdvice,
   getInvestmentAdvice,

@@ -156,6 +156,10 @@ export function ChatInterface({
   // Abort controller for stopping API requests
   const abortControllerRef = useRef<AbortController | null>(null)
 
+  // Text of an answer that is still being written, shown as it arrives
+  const [streamingText, setStreamingText] = useState<string | null>(null)
+  const streamedTextRef = useRef("")
+
   useEffect(() => {
     // Check if Gemini API is configured
     const configured = isGeminiConfigured()
@@ -489,7 +493,7 @@ export function ChatInterface({
 
   useEffect(() => {
     scrollToBottom()
-  }, [messages, typingContent])
+  }, [messages, typingContent, streamingText])
 
   // Typing effect implementation
   const startTypingEffect = (messageId: string, content: string) => {
@@ -560,13 +564,31 @@ export function ChatInterface({
         }))
 
       // Use chatbotAPI to send message to backend
-      // Request title generation on first user message (when history has 2 messages: greeting + user)
-      const isFirstUserMessage = messages.length === 2;
-      const response = await chatbotAPI.sendMessage(
-        currentInput, 
-        conversationHistory,
-        { generateTitle: isFirstUserMessage }
-      )
+      // Request a generated title with the chat's first question. (`messages`
+      // here is the list from before this question was added.)
+      const isFirstUserMessage = !messages.some(msg => msg.role === "user");
+      const requestOptions = { generateTitle: isFirstUserMessage }
+      streamedTextRef.current = ""
+      let streamed = false
+      let response: { data: { response: string; title?: string | null } }
+      try {
+        // The answer is shown as it is written
+        const result = await chatbotAPI.streamMessage(currentInput, conversationHistory, requestOptions, {
+          signal: abortControllerRef.current?.signal,
+          onChunk: (text: string) => {
+            if (isCancelledRef.current) return
+            streamedTextRef.current += text
+            setIsLoading(false)
+            setStreamingText(removeMarkdown(streamedTextRef.current))
+          },
+        })
+        response = { data: result }
+        streamed = true
+      } catch (streamError: any) {
+        if (!streamError?.streamUnavailable) throw streamError
+        // A server without streaming: get the whole answer in one go
+        response = await chatbotAPI.sendMessage(currentInput, conversationHistory, requestOptions)
+      }
       
       // Check if request was cancelled while waiting for response
       if (isCancelledRef.current) {
@@ -593,6 +615,10 @@ export function ChatInterface({
         return;
       }
       
+      // The finished answer replaces the live preview
+      streamedTextRef.current = ""
+      setStreamingText(null)
+
       // Add AI message and start typing effect
       setMessages((prev) => {
         const newMessages = [...prev, aiMessage];
@@ -603,8 +629,13 @@ export function ChatInterface({
         return newMessages;
       });
       
-      // Start typing effect for the new AI message
-      startTypingEffect(aiMessage.id, cleanedResponse);
+      if (streamed) {
+        // Already shown as it arrived
+        setIsGeneratingResponse(false)
+      } else {
+        // Start typing effect for the new AI message
+        startTypingEffect(aiMessage.id, cleanedResponse);
+      }
       
       // Handle voice output based on selected mode
       if (!isCancelledRef.current && (outputMode === 'voice' || outputMode === 'both')) {
@@ -616,22 +647,37 @@ export function ChatInterface({
         }, 500);
       }
     } catch (error: any) {
-      console.error('Chat error:', error)
-      
-      // Don't show error if request was aborted by user
-      if (error.name === 'AbortError' || error.message?.includes('aborted')) {
-        toast.info("Response stopped")
-        setIsGeneratingResponse(false) // Stop generation state
+      const partial = streamedTextRef.current
+      streamedTextRef.current = ""
+      setStreamingText(null)
+
+      if (error?.name === 'AbortError' || isCancelledRef.current) {
+        // Stopped by the user: handleStopResponse has already tidied up
+        setIsGeneratingResponse(false)
+      } else if (partial.trim()) {
+        // Part of the answer arrived before the connection failed: keep it
+        console.error('Chat error:', error)
+        setMessages((prev) => [...prev, {
+          id: (Date.now() + 1).toString(),
+          content: removeMarkdown(partial),
+          role: "assistant",
+          timestamp: new Date(),
+        }])
+        toast.error(error?.message || "The answer was cut off")
+        setIsGeneratingResponse(false)
       } else {
+        console.error('Chat error:', error)
         const errorMessage: Message = {
           id: (Date.now() + 1).toString(),
-          content: "I'm sorry, I'm having trouble connecting to the AI service. Please check your API configuration in settings or try again later.",
+          content: error?.status === 429
+            ? "I'm getting a lot of requests right now. Please wait a moment and try again."
+            : "I'm sorry, I'm having trouble connecting to the AI service. Please try again in a moment.",
           role: "assistant",
           timestamp: new Date(),
           isError: true,
         }
         setMessages((prev) => [...prev, errorMessage])
-        toast.error("Failed to get AI response")
+        toast.error(error?.message || "Failed to get AI response")
         setIsGeneratingResponse(false) // Stop generation state
       }
     } finally {
@@ -662,8 +708,20 @@ export function ChatInterface({
       setTypingContent("")
     }
     
-    // If loading (API call in progress), remove the last user message if we haven't got a response yet
-    if (isLoading && !typingMessageId) {
+    // Part of a streamed answer was already showing: keep what arrived
+    const partial = streamedTextRef.current
+    streamedTextRef.current = ""
+    setStreamingText(null)
+
+    if (partial.trim()) {
+      setMessages((prev) => [...prev, {
+        id: (Date.now() + 1).toString(),
+        content: removeMarkdown(partial),
+        role: "assistant",
+        timestamp: new Date(),
+      }])
+    } else if (isLoading && !typingMessageId) {
+      // No answer yet: remove the last user message, as if it had not been sent
       // Remove the last message (user's question) since we're stopping before getting a response
       setMessages((prev) => prev.slice(0, -1))
       // Decrease prompt count since we're canceling this prompt
@@ -706,6 +764,8 @@ export function ChatInterface({
     setTypingMessageId(null)
     setTypingContent("")
     setIsGeneratingResponse(false)
+    setStreamingText(null)
+    streamedTextRef.current = ""
     
     // Stop any ongoing speech
     stopSpeech()
@@ -892,6 +952,23 @@ export function ChatInterface({
                   </React.Fragment>
                 );
               })}
+              {streamingText && (
+                <div className="flex justify-start">
+                  <div className="flex items-start space-x-2 max-w-[80%]">
+                    <Avatar className="h-8 w-8">
+                      <AvatarFallback>
+                        <Bot className="h-4 w-4" />
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="rounded-lg px-3 py-2 bg-muted text-foreground" aria-live="polite" data-testid="streaming-answer">
+                      <div className="text-sm whitespace-pre-wrap">
+                        {streamingText}
+                        <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-foreground/60 align-text-bottom" aria-hidden="true" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
               {isLoading && (
                 <div className="flex justify-start">
                   <div className="flex items-start space-x-2">

@@ -4,6 +4,7 @@ const express = require('express');
 const router = express.Router();
 const {
   sendMessage,
+  streamMessage,
   getFinancialInsights,
   getBudgetAdvice,
   getInvestmentAdvice,
@@ -27,6 +28,9 @@ router.use(protect);
 
 // Chatbot query endpoint
 router.post('/query', aiLimiter, validateChatbot.query, handleValidationErrors, sendMessage);
+
+// Same, with the answer streamed as it is written
+router.post('/query/stream', aiLimiter, validateChatbot.query, handleValidationErrors, streamMessage);
 
 // Financial insights
 router.post('/insights', aiLimiter, getFinancialInsights);

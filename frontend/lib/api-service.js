@@ -380,6 +380,87 @@ export const chatbotAPI = {
     body: JSON.stringify({ message, conversationHistory, options })
   }),
   
+  // Sends a message and calls onChunk with each piece of the answer as it is
+  // written. Resolves with { response, title } once the answer is complete.
+  // If the server has no streaming endpoint (an older backend, e.g. while a
+  // deploy is in progress) the error has `streamUnavailable` set, so the caller
+  // can use sendMessage instead.
+  streamMessage: async (message, conversationHistory = [], options = {}, { signal, onChunk } = {}) => {
+    const token = localStorage.getItem('token');
+    const response = await fetch(`${API_BASE_URL}/v1/chatbot/query/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+      body: JSON.stringify({ message, conversationHistory, options }),
+      signal,
+      cache: 'no-store',
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    if (response.status === 404 || (response.ok && !contentType.includes('text/event-stream'))) {
+      const error = new Error('Streaming is not available');
+      error.streamUnavailable = true;
+      throw error;
+    }
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      const error = new Error(errorData.message || 'Failed to get AI response');
+      error.status = response.status;
+      throw error;
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let result = null;
+
+    // One server-sent event: chunk, done or error. Lines starting with ':' keep
+    // the connection alive and carry no data.
+    const handleEvent = (block) => {
+      let event = 'message';
+      const dataLines = [];
+      for (const line of block.split(/\r?\n/)) {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
+      }
+      if (dataLines.length === 0) return;
+
+      const data = JSON.parse(dataLines.join('\n'));
+      if (event === 'chunk') {
+        onChunk?.(data.text);
+      } else if (event === 'done') {
+        result = data;
+      } else if (event === 'error') {
+        const error = new Error(data.message || 'Failed to get AI response');
+        error.status = data.status;
+        throw error;
+      }
+    };
+
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split(/\r?\n\r?\n/);
+        buffer = blocks.pop();
+        blocks.forEach(handleEvent);
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) handleEvent(buffer);
+    } catch (error) {
+      reader.cancel().catch(() => {});
+      throw error;
+    }
+
+    if (!result) {
+      throw new Error('The answer was cut off. Please try again.');
+    }
+    return result;
+  },
+
   saveChatHistory: (chatData) => apiRequest('/v1/chatbot/save-chat', {
     method: 'POST',
     body: JSON.stringify(chatData)
