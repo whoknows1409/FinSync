@@ -77,24 +77,66 @@ function fetchDailyChart(symbol, ttl) {
   });
 }
 
-// Latest daily trailing market cap and P/E, each with the date it was computed for
+// Fundamentals series used for market cap and P/E.
+//
+// Yahoo publishes market cap and P/E ready-made for some markets (US stocks)
+// but no longer for NSE stocks. For those they are worked out from the share
+// count and the profit of the last twelve months, which Yahoo still publishes.
+const READY_MADE_TYPES = ['trailingMarketCap', 'trailingPeRatio'];
+// Shares outstanding. Ordinary shares leave out treasury shares, so they are preferred.
+const ORDINARY_SHARE_TYPES = ['quarterlyOrdinarySharesNumber', 'annualOrdinarySharesNumber'];
+const ISSUED_SHARE_TYPES = ['quarterlyShareIssued', 'annualShareIssued'];
+// Profit attributable to shareholders: the last twelve months, or else the last financial year
+const TTM_INCOME_TYPES = ['trailingNetIncomeCommonStockholders', 'trailingNetIncome'];
+const ANNUAL_INCOME_TYPES = ['annualNetIncomeCommonStockholders', 'annualNetIncome'];
+const FUNDAMENTAL_TYPES = [
+  ...READY_MADE_TYPES, ...ORDINARY_SHARE_TYPES, ...ISSUED_SHARE_TYPES, ...TTM_INCOME_TYPES, ...ANNUAL_INCOME_TYPES,
+];
+// Far enough back to include the last annual report
+const FUNDAMENTALS_LOOKBACK_DAYS = 2 * 365;
+
+// Latest value of each fundamentals series, with the date it applies to and its currency
 function fetchFundamentals(symbol) {
   return cached(`fundamentals:${symbol}`, FUNDAMENTALS_TTL, async () => {
     const now = Math.floor(Date.now() / 1000);
     const json = await yahooGet(
       `/ws/fundamentals-timeseries/v1/finance/timeseries/${encodeURIComponent(symbol)}` +
-      `?type=trailingMarketCap,trailingPeRatio&period1=${now - 365 * DAY_SECONDS}&period2=${now}`
+      `?type=${FUNDAMENTAL_TYPES.join(',')}` +
+      `&period1=${now - FUNDAMENTALS_LOOKBACK_DAYS * DAY_SECONDS}&period2=${now}`
     );
     const latest = {};
     for (const series of json?.timeseries?.result || []) {
       const type = series?.meta?.type?.[0];
       const points = (series?.[type] || []).filter(p => p?.reportedValue?.raw != null);
       const last = points[points.length - 1];
-      if (last) latest[type] = { value: last.reportedValue.raw, asOfDate: last.asOfDate };
+      if (last) {
+        latest[type] = { value: last.reportedValue.raw, asOfDate: last.asOfDate, currency: last.currencyCode };
+      }
     }
     return latest;
   });
 }
+
+// Price of one unit of `from` in `to`, e.g. USD -> INR
+async function fetchExchangeRate(from, to) {
+  if (from === to) return 1;
+  const chart = await fetchDailyChart(`${from}${to}=X`, BENCHMARK_TTL);
+  return chart.meta.regularMarketPrice;
+}
+
+// The most recent of several series that measure the same thing; on a tie,
+// the first in `types` wins
+function latestPoint(fundamentals, types) {
+  let best = null;
+  for (const type of types) {
+    const point = fundamentals[type];
+    if (point && (!best || point.asOfDate > best.asOfDate)) best = point;
+  }
+  return best;
+}
+
+const profitPoint = fundamentals =>
+  latestPoint(fundamentals, TTM_INCOME_TYPES) || latestPoint(fundamentals, ANNUAL_INCOME_TYPES);
 
 const localDate = (ts, gmtoffset) => new Date((ts + gmtoffset) * 1000).toISOString().slice(0, 10);
 
@@ -121,6 +163,34 @@ function rescaleToPrice(point, bars, price) {
   if (!point) return null;
   const refClose = closeOnOrBefore(bars, point.asOfDate);
   return refClose ? point.value * (price / refClose) : point.value;
+}
+
+// Market cap and trailing P/E at the live price.
+//
+// Yahoo's ready-made figures are used when it publishes them. Otherwise:
+//   market cap = price x shares outstanding
+//   P/E        = market cap / profit of the last twelve months
+// `profitToPriceRate` converts the profit into the share price's currency
+// (Infosys, for one, reports in US dollars); without it P/E is left out rather
+// than shown wrong. A company that made a loss has no P/E.
+function computeValuation({ price, priceCurrency, bars, fundamentals, profitToPriceRate }) {
+  let marketCap = rescaleToPrice(fundamentals.trailingMarketCap, bars, price);
+  let peRatio = rescaleToPrice(fundamentals.trailingPeRatio, bars, price);
+
+  // Prices quoted in a minor unit (GBp is pence) would need scaling first
+  const wholeUnitPrice = /^[A-Z]{3}$/.test(priceCurrency || '');
+
+  if (marketCap == null && wholeUnitPrice) {
+    const shares = latestPoint(fundamentals, ORDINARY_SHARE_TYPES) || latestPoint(fundamentals, ISSUED_SHARE_TYPES);
+    if (shares && shares.value > 0) marketCap = price * shares.value;
+  }
+
+  if (peRatio == null && marketCap != null && wholeUnitPrice && profitToPriceRate > 0) {
+    const profit = profitPoint(fundamentals);
+    if (profit && profit.value > 0) peRatio = marketCap / (profit.value * profitToPriceRate);
+  }
+
+  return { marketCap, peRatio };
 }
 
 // 1-year beta from daily returns against the benchmark index
@@ -186,8 +256,22 @@ async function loadQuote(symbol) {
     .filter(d => d.date > dividendCutoff)
     .reduce((sum, d) => sum + d.amount, 0);
 
-  const marketCap = rescaleToPrice(fundamentals.trailingMarketCap, bars, price);
-  const peRatio = rescaleToPrice(fundamentals.trailingPeRatio, bars, price);
+  // A company may report its profit in another currency than its shares trade in
+  const profitCurrency = profitPoint(fundamentals)?.currency || meta.currency;
+  let profitToPriceRate = null;
+  try {
+    profitToPriceRate = await fetchExchangeRate(profitCurrency, meta.currency);
+  } catch (err) {
+    logger.warn(`No ${profitCurrency}/${meta.currency} rate for ${symbol}'s P/E: ${err.message}`);
+  }
+
+  const { marketCap, peRatio } = computeValuation({
+    price,
+    priceCurrency: meta.currency,
+    bars,
+    fundamentals,
+    profitToPriceRate,
+  });
 
   const regularSession = meta.currentTradingPeriod?.regular;
   const nowSeconds = Date.now() / 1000;
@@ -259,4 +343,4 @@ const getQuote = rawSymbol => withNseFallback(rawSymbol, loadQuote);
 const getDailyHistory = (rawSymbol, days) =>
   withNseFallback(rawSymbol, symbol => loadDailyHistory(symbol, days));
 
-module.exports = { getQuote, getDailyHistory, MarketDataError };
+module.exports = { getQuote, getDailyHistory, MarketDataError, computeValuation };
