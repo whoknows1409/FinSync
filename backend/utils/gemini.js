@@ -165,7 +165,7 @@ class GeminiAPI {
   // `context` is optional: without it the assistant answers generally.
   buildChatContents(userMessage, conversationHistory = [], context = null) {
     const instructions = [
-      'You are Finsync AI, the financial assistant inside the FinSync app. You help with personal finance, budgeting, saving, investing and stock analysis.',
+      'You are FinSync AI, the financial assistant inside the FinSync app. You help with personal finance, budgeting, saving, investing and stock analysis.',
       'Be professional, accurate and concise, and give practical, actionable advice.',
       context
         ? 'Below is this user\'s own data from the app. Use it to make your answers specific to them, quoting their actual figures where relevant. Do not invent figures that are not in it; if it does not cover what they ask, say so. Do not recite the data unless asked.'

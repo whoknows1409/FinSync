@@ -3,6 +3,7 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Loader2, CheckCircle2, XCircle, Mail } from 'lucide-react';
+import { Logo } from '@/components/brand/logo';
 
 function VerifyEmailContent() {
   const searchParams = useSearchParams();
@@ -101,6 +102,7 @@ function VerifyEmailContent() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-50 via-white to-blue-50 p-4">
       <div className="max-w-md w-full bg-white rounded-2xl shadow-xl p-8">
+        <Logo size={28} tone="light" className="mx-auto mb-6 block" />
         {status === 'verifying' && (
           <div className="text-center">
             <Loader2 className="w-16 h-16 text-purple-600 animate-spin mx-auto mb-4" />
@@ -183,6 +185,7 @@ export default function VerifyEmailPage() {
     <Suspense fallback={
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-50 via-white to-blue-50 p-4">
         <div className="max-w-md w-full bg-white rounded-2xl shadow-xl p-8">
+          <Logo size={28} tone="light" className="mx-auto mb-6 block" />
           <div className="text-center">
             <Loader2 className="w-16 h-16 text-purple-600 animate-spin mx-auto mb-4" />
             <h1 className="text-2xl font-bold text-gray-800 mb-2">Loading...</h1>

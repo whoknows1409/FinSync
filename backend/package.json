@@ -1,7 +1,7 @@
 {
   "name": "finsync-backend",
   "version": "1.0.0",
-  "description": "Backend API for Finsync - Unified Finance Platform",
+  "description": "Backend API for FinSync - Unified Finance Platform",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -21,7 +21,7 @@
     "express",
     "mongodb"
   ],
-  "author": "Finsync Team",
+  "author": "FinSync Team",
   "license": "MIT",
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

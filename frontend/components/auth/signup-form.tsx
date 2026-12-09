@@ -130,7 +130,7 @@ export function SignupForm({ onToggleMode }: SignupFormProps) {
           <span className="text-xs text-muted-foreground">Free plan available</span>
         </div>
         <div className="space-y-1 sm:space-y-2">
-          <CardTitle className="text-xl sm:text-2xl font-bold text-center">Create your Finsync account</CardTitle>
+          <CardTitle className="text-xl sm:text-2xl font-bold text-center">Create your FinSync account</CardTitle>
           <CardDescription className="mx-auto max-w-md text-sm sm:text-base text-center px-2">
             Set up your profile, connect accounts, and unlock intelligent budgeting, investing, and trading tools.
           </CardDescription>

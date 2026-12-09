@@ -2,7 +2,10 @@
 
 <div align="center">
 
-![FinSync](https://img.shields.io/badge/FinSync-Unified%20Finance%20Platform-0A66C2?style=for-the-badge)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="frontend/public/brand/logo-dark.svg">
+  <img src="frontend/public/brand/logo-light.svg" alt="FinSync" height="72">
+</picture>
 
 **An AI-powered full-stack web application that unifies personal expense tracking, real-time NSE stock analysis, and paper trading into a single platform.**
 
@@ -285,6 +288,14 @@ The backend exposes **80+ RESTful endpoints** across 14 route modules, all prefi
 | Settings | `/api/settings` | 1 | App branding |
 
 All protected endpoints require a JWT Bearer token in the `Authorization` header. Stock quotes, search and history are public; everything else, including every AI endpoint, requires sign-in.
+
+---
+
+## Brand
+
+The FS monogram and wordmark live in `frontend/public/brand/` as vectors (`logo-light.svg`, `logo-dark.svg`, `logo-monochrome.svg`, `logo-icon-*.svg`, `app-icon*.svg`) with high-resolution PNG exports. In the app, use the `<Logo />` component from `frontend/components/brand/logo.tsx`: `variant="full" | "icon"`, `size` (height in px), and `tone="auto"` to follow the light/dark theme. Colours: navy `#0F172A`, white `#FFFFFF`, and a blue accent: `#155DFC` (Tailwind blue-600) on light backgrounds, `#2B7FFF` (blue-500) on dark ones.
+
+The original emerald accent (`#10B981`) is kept in `frontend/public/brand/emerald/`, with the same files. To switch back, set `BRAND_ACCENT` to `"emerald"` in `logo.tsx` and copy those files over the matching ones in `frontend/public/`.
 
 ---
 

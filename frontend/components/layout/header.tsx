@@ -13,23 +13,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useUI } from "@/lib/ui-context"
 import { useNotifications } from "@/lib/notifications-context"
-import Image from "next/image"
-
-// Custom Logo Component using the new logo image
-function FinsyncLogo() {
-  return (
-    <div className="h-10 w-10 flex items-center justify-center">
-      <Image
-        src="/finsync-logo.png"
-        alt="FinSync Logo"
-        width={40}
-        height={40}
-        className="object-contain"
-        priority
-      />
-    </div>
-  )
-}
+import { Logo } from "@/components/brand/logo"
 
 export function Header() {
   const { user, logout } = useAuth()
@@ -70,12 +54,9 @@ export function Header() {
               </Button>
             )}
             
-            <div className="flex items-center space-x-2">
-              <FinsyncLogo />
-              <span className="text-xl font-bold bg-gradient-to-r from-blue-600 to-blue-700 bg-clip-text text-transparent">
-                Finsync
-              </span>
-            </div>
+            {/* Mark only on phones, where the header's icons need the room */}
+            <Logo variant="icon" size={32} className="sm:hidden" />
+            <Logo size={32} className="hidden sm:block" />
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 md:gap-4">

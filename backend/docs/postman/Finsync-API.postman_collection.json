@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Finsync API",
-    "description": "Complete API collection for Finsync financial management platform",
+    "name": "FinSync API",
+    "description": "Complete API collection for FinSync financial management platform",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "version": "1.0.0"
   },

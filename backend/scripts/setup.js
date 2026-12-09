@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 
-console.log('🚀 Setting up Finsync Backend...\n');
+console.log('🚀 Setting up FinSync Backend...\n');
 
 // Check if .env file exists
 const envPath = path.join(__dirname, '..', '.env');

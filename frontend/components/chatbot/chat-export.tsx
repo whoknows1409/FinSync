@@ -180,7 +180,7 @@ export function ChatExport({ messages, chatTitle = "Financial Chat" }: ChatExpor
       pdf.setTextColor(255, 255, 255)
       pdf.setFont('helvetica', 'bold')
       pdf.setFontSize(20)
-      pdf.text('Finsync', pageWidth / 2, 12, { align: 'center' })
+      pdf.text('FinSync', pageWidth / 2, 12, { align: 'center' })
       
       pdf.setFontSize(12)
       pdf.setFont('helvetica', 'normal')
@@ -199,7 +199,7 @@ export function ChatExport({ messages, chatTitle = "Financial Chat" }: ChatExpor
         pdf.setFont('helvetica', 'bold')
         pdf.setFontSize(10)
         pdf.setTextColor(isUser ? 59 : 100, isUser ? 130 : 100, isUser ? 246 : 100)
-        pdf.text(isUser ? 'You' : 'Finsync AI', margin, yPosition)
+        pdf.text(isUser ? 'You' : 'FinSync AI', margin, yPosition)
         yPosition += 6
         
         // Message content box
@@ -231,7 +231,7 @@ export function ChatExport({ messages, chatTitle = "Financial Chat" }: ChatExpor
       const footerY = pageHeight - 10
       pdf.setFontSize(8)
       pdf.setTextColor(150, 150, 150)
-      pdf.text(`Exported from Finsync AI - ${new Date().toLocaleDateString()}`, pageWidth / 2, footerY, { align: 'center' })
+      pdf.text(`Exported from FinSync AI - ${new Date().toLocaleDateString()}`, pageWidth / 2, footerY, { align: 'center' })
 
       // Save PDF
       pdf.save(`${chatTitle.replace(/\s+/g, '_')}.pdf`)
@@ -257,7 +257,7 @@ export function ChatExport({ messages, chatTitle = "Financial Chat" }: ChatExpor
       textContent += "=" + "=".repeat(chatTitle.length) + "\n\n"
       
       messages.forEach(message => {
-        const role = message.role === 'user' ? 'You' : 'Finsync AI'
+        const role = message.role === 'user' ? 'You' : 'FinSync AI'
         textContent += `${role}:\n${message.content}\n\n`
         textContent += "-".repeat(50) + "\n\n"
       })
@@ -290,7 +290,7 @@ export function ChatExport({ messages, chatTitle = "Financial Chat" }: ChatExpor
     
     try {
       // Create a summary of the chat with both questions and answers
-      let summary = `Check out my financial chat with Finsync AI:\n\n`
+      let summary = `Check out my financial chat with FinSync AI:\n\n`
       
       // Include all messages (both user and assistant) to match the text export
       // Limit to first 10 messages to avoid character limits

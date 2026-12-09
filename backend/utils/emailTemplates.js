@@ -1,6 +1,20 @@
 // Email Templates for FinSync
 // Use these templates with SendGrid or directly in emailService
 
+const DEFAULT_SITE_URL = 'https://finsync-w6ce.onrender.com';
+
+/**
+ * The FinSync logo (white wordmark, emerald accent) for dark email headers.
+ * Served from the frontend's public/brand folder; the alt text stands in
+ * when a mail client blocks images.
+ * @param {string} [style] - extra inline CSS, e.g. centring
+ * @returns {string} an <img> tag
+ */
+const getEmailLogoHtml = (style = '') => {
+  const site = (process.env.FRONTEND_URL || DEFAULT_SITE_URL).replace(/\/+$/, '');
+  return `<img src="${site}/brand/logo-email-dark.png" alt="FinSync" width="146" height="36" style="display:block;border:0;outline:none;height:36px;width:146px;color:#ffffff;font-size:24px;font-weight:600;${style}">`;
+};
+
 /**
  * Get HTML email template for email verification
  * @param {string} userName - User's name
@@ -177,7 +191,7 @@ const getVerificationEmailHtml = (userName, verificationUrl) => {
 <body>
   <div class="email-container">
     <div class="header">
-      <div class="logo">📊 FinSync</div>
+      <div class="logo">${getEmailLogoHtml('margin:0 auto;')}</div>
     </div>
     
     <div class="content">
@@ -305,6 +319,7 @@ This is an automated email, please do not reply directly to this message.
 };
 
 module.exports = {
+  getEmailLogoHtml,
   getVerificationEmailHtml,
   getVerificationEmailText
 };

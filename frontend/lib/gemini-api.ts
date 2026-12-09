@@ -1,4 +1,4 @@
-// Gemini API Integration for Finsync
+// Gemini API Integration for FinSync
 // This file handles all Gemini API interactions for the AI chatbot via backend proxy
 
 // Utility function to check if backend is configured

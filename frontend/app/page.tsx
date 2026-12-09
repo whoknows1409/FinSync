@@ -31,7 +31,7 @@ import { LoginForm } from "@/components/auth/login-form"
 import { SignupForm } from "@/components/auth/signup-form"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { motion } from "framer-motion"
-import Image from "next/image"
+import { Logo } from "@/components/brand/logo"
 
 const fadeInUp = {
   initial: { opacity: 0, y: 20 },
@@ -87,19 +87,7 @@ export default function HomePage() {
       {/* Header/Navbar */}
       <header className="relative z-50 border-b border-border/40 backdrop-blur-sm">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center">
-              <Image
-                src="/finsync-logo.png"
-                alt="FinSync Logo"
-                width={40}
-                height={40}
-                className="object-contain"
-                priority
-              />
-            </div>
-            <span className="text-xl font-bold">FinSync</span>
-          </div>
+          <Logo size={32} />
           
           <div className="flex items-center gap-3">
             <Button
@@ -637,18 +625,7 @@ export default function HomePage() {
       <footer className="border-t border-border/40 bg-muted/30 px-4 py-12 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
           <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center">
-                <Image
-                  src="/finsync-logo.png"
-                  alt="FinSync Logo"
-                  width={32}
-                  height={32}
-                  className="object-contain"
-                />
-              </div>
-              <span className="font-semibold">FinSync</span>
-            </div>
+            <Logo size={26} />
             <p className="text-sm text-muted-foreground">
               © 2025 FinSync. All rights reserved.
             </p>

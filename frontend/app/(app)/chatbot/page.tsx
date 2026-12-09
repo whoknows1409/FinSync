@@ -147,7 +147,7 @@ export default function ChatbotPage() {
     <div className="space-y-4 sm:space-y-6 p-4 sm:p-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Finsync AI Chatbot</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">FinSync AI Chatbot</h1>
           <p className="text-muted-foreground text-sm sm:text-base">Get personalized financial advice from our AI assistant</p>
         </div>
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">

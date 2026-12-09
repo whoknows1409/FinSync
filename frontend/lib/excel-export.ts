@@ -1,4 +1,4 @@
-// Export Utility for Finsync (CSV-based)
+// Export Utility for FinSync (CSV-based)
 // Replaced XLSX dependency with CSV generation to avoid vulnerable xlsx package
 
 import { saveAs } from 'file-saver'

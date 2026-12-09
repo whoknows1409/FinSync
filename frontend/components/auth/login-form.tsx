@@ -138,7 +138,7 @@ export function LoginForm({ onToggleMode }: LoginFormProps) {
           <span className="text-xs text-muted-foreground">Secure access</span>
         </div>
         <div className="space-y-1 sm:space-y-2">
-          <CardTitle className="text-xl sm:text-2xl font-bold text-center">Sign in to Finsync</CardTitle>
+          <CardTitle className="text-xl sm:text-2xl font-bold text-center">Sign in to FinSync</CardTitle>
           <CardDescription className="mx-auto max-w-sm text-sm sm:text-base text-center px-2">
             Continue where you left off and stay on top of your finances with personalized dashboards.
           </CardDescription>
@@ -241,7 +241,7 @@ export function LoginForm({ onToggleMode }: LoginFormProps) {
           </Button>
         </form>
         <div className="rounded-lg bg-muted/40 p-3 sm:p-4 text-left text-xs sm:text-sm leading-relaxed text-muted-foreground">
-          <p className="font-medium text-foreground">Why teams choose Finsync</p>
+          <p className="font-medium text-foreground">Why teams choose FinSync</p>
           <ul className="mt-2 space-y-1">
             <li>• Real-time portfolio insights</li>
             <li>• Budget tracking with smart alerts</li>

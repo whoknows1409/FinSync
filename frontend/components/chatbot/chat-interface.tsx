@@ -114,7 +114,7 @@ export function ChatInterface({
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "1",
-      content: "Hello! I'm Finsync AI, your personal financial assistant. I can help you with budgeting, investing, stock analysis, and financial planning. How can I assist you today?",
+      content: "Hello! I'm FinSync AI, your personal financial assistant. I can help you with budgeting, investing, stock analysis, and financial planning. How can I assist you today?",
       role: "assistant",
       timestamp: new Date(),
     },
@@ -243,7 +243,7 @@ export function ChatInterface({
       isChatLoaded.current = false
       setMessages([{
         id: "1",
-        content: "Hello! I'm Finsync AI, your personal financial assistant. I can help you with budgeting, investing, stock analysis, and financial planning. How can I assist you today?",
+        content: "Hello! I'm FinSync AI, your personal financial assistant. I can help you with budgeting, investing, stock analysis, and financial planning. How can I assist you today?",
         role: "assistant",
         timestamp: new Date(),
       }])
@@ -254,7 +254,7 @@ export function ChatInterface({
       // Reset the last saved messages
       lastSavedMessages.current = [{
         id: "1",
-        content: "Hello! I'm Finsync AI, your personal financial assistant. I can help you with budgeting, investing, stock analysis, and financial planning. How can I assist you today?",
+        content: "Hello! I'm FinSync AI, your personal financial assistant. I can help you with budgeting, investing, stock analysis, and financial planning. How can I assist you today?",
         role: "assistant",
         timestamp: new Date(),
       }]
@@ -773,7 +773,7 @@ export function ChatInterface({
     // Reset chat state
     const newMessages: Message[] = [{
       id: "1",
-      content: "Hello! I'm Finsync AI, your personal financial assistant. I can help you with budgeting, investing, stock analysis, and financial planning. How can I assist you today?",
+      content: "Hello! I'm FinSync AI, your personal financial assistant. I can help you with budgeting, investing, stock analysis, and financial planning. How can I assist you today?",
       role: "assistant",
       timestamp: new Date(),
     }]
@@ -837,7 +837,7 @@ export function ChatInterface({
             <CardTitle className="flex items-center justify-between">
               <div className="flex items-center space-x-2">
                 <Bot className="h-5 w-5 text-blue-600" />
-                <span>Finsync AI Assistant</span>
+                <span>FinSync AI Assistant</span>
                 <Badge variant="secondary" className="text-xs">
                   <Sparkles className="h-3 w-3 mr-1" />
                   Powered by Gemini

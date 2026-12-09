@@ -1,6 +1,6 @@
 const sgMail = require('@sendgrid/mail');
 const logger = require('./logger');
-const { getVerificationEmailHtml, getVerificationEmailText } = require('./emailTemplates');
+const { getVerificationEmailHtml, getVerificationEmailText, getEmailLogoHtml } = require('./emailTemplates');
 const { describeSendGridFailure } = require('./emailErrors');
 
 class EmailService {
@@ -185,7 +185,7 @@ class EmailService {
         </head>
         <body>
           <div class="container">
-            <div style="font-size: 24px; font-weight: bold; margin-bottom: 10px;">📊 FinSync</div>
+            <div style="margin-bottom: 16px;">${getEmailLogoHtml()}</div>
             <h1>Password Reset Request</h1>
           </div>
           
@@ -317,7 +317,7 @@ class EmailService {
         </head>
         <body>
           <div class="container">
-            <div style="font-size: 24px; font-weight: bold; margin-bottom: 10px;">📊 FinSync</div>
+            <div style="margin-bottom: 16px;">${getEmailLogoHtml()}</div>
             <h1>Welcome Aboard! 🎉</h1>
           </div>
           

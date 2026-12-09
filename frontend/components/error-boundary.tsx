@@ -2,6 +2,7 @@
 "use client"
 
 import React from "react"
+import { Logo } from "@/components/brand/logo"
 
 interface ErrorBoundaryState {
   hasError: boolean
@@ -31,6 +32,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       return (
         <div className="min-h-screen flex items-center justify-center p-4">
           <div className="max-w-md w-full bg-white p-6 rounded-lg shadow-lg">
+            <Logo size={24} tone="light" className="mb-5" />
             <h2 className="text-xl font-bold text-red-600 mb-4">Something went wrong</h2>
             <p className="text-gray-700 mb-4">
               We're sorry, but something unexpected happened. Please try refreshing the page.

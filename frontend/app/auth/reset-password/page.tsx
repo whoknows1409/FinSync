@@ -3,6 +3,7 @@
 import { useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Loader2, CheckCircle2, XCircle, KeyRound, Eye, EyeOff } from 'lucide-react';
+import { Logo } from '@/components/brand/logo';
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -69,6 +70,7 @@ function ResetPasswordContent() {
     return (
       <div className={pageShell}>
         <div className={`${card} text-center`}>
+          <Logo size={28} tone="light" className="mx-auto mb-6 block" />
           <XCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
           <h1 className="text-2xl font-bold text-gray-800 mb-2">Reset link is incomplete</h1>
           <p className="text-gray-600 mb-6">
@@ -86,6 +88,7 @@ function ResetPasswordContent() {
     return (
       <div className={pageShell}>
         <div className={`${card} text-center`}>
+          <Logo size={28} tone="light" className="mx-auto mb-6 block" />
           <CheckCircle2 className="w-16 h-16 text-green-500 mx-auto mb-4" />
           <h1 className="text-2xl font-bold text-gray-800 mb-2">Password changed</h1>
           <p className="text-gray-600 mb-6">
@@ -102,6 +105,7 @@ function ResetPasswordContent() {
   return (
     <div className={pageShell}>
       <div className={card}>
+        <Logo size={28} tone="light" className="mx-auto mb-6 block" />
         <div className="text-center mb-6">
           <KeyRound className="w-12 h-12 text-purple-600 mx-auto mb-3" />
           <h1 className="text-2xl font-bold text-gray-800 mb-2">Choose a new password</h1>
@@ -184,6 +188,7 @@ export default function ResetPasswordPage() {
       fallback={
         <div className={pageShell}>
           <div className={`${card} text-center`}>
+            <Logo size={28} tone="light" className="mx-auto mb-6 block" />
             <Loader2 className="w-16 h-16 text-purple-600 animate-spin mx-auto mb-4" />
             <h1 className="text-2xl font-bold text-gray-800 mb-2">Loading...</h1>
           </div>

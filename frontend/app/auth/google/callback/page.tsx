@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
+import { Logo } from "@/components/brand/logo"
 
 export default function GoogleCallbackPage() {
   const router = useRouter()
@@ -108,6 +109,7 @@ export default function GoogleCallbackPage() {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
+          <Logo size={28} className="mx-auto mb-8 block" />
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto"></div>
           <p className="mt-4">Authenticating with Google...</p>
           <p className="text-sm text-muted-foreground mt-2">This may take a few moments</p>
@@ -120,6 +122,7 @@ export default function GoogleCallbackPage() {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
         <div className="text-center max-w-md w-full">
+          <Logo size={28} className="mx-auto mb-8 block" />
           <h1 className="text-2xl font-bold text-destructive mb-4">Authentication Error</h1>
           <div className="bg-red-50 border border-red-200 rounded-md p-4 mb-6">
             <p className="text-red-800 font-medium">{error}</p>

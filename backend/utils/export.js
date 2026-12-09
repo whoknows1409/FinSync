@@ -23,7 +23,7 @@ class ExportService {
       const worksheet = workbook.addWorksheet('Transactions');
 
       // Add metadata
-      workbook.creator = 'Finsync';
+      workbook.creator = 'FinSync';
       workbook.lastModifiedBy = user.name;
       workbook.created = new Date();
       workbook.modified = new Date();
@@ -269,7 +269,7 @@ class ExportService {
       doc.pipe(fs.createWriteStream(filepath));
 
       // Header
-      doc.fontSize(20).text('Finsync - Transaction Report', 50, 50);
+      doc.fontSize(20).text('FinSync - Transaction Report', 50, 50);
       doc.fontSize(12).text(`Generated for: ${user.name}`, 50, 80);
       doc.fontSize(10).text(`Generated on: ${new Date().toLocaleDateString('en-IN')}`, 50, 100);
       
@@ -343,7 +343,7 @@ class ExportService {
       doc.pipe(fs.createWriteStream(filepath));
 
       // Header
-      doc.fontSize(20).text('Finsync - Budget Report', 50, 50);
+      doc.fontSize(20).text('FinSync - Budget Report', 50, 50);
       doc.fontSize(12).text(`Generated for: ${user.name}`, 50, 80);
       doc.fontSize(10).text(`Generated on: ${new Date().toLocaleDateString('en-IN')}`, 50, 100);
 

@@ -1,4 +1,4 @@
-// Stock Data Utility for Finsync
+// Stock Data Utility for FinSync
 // This file handles stock data, mock NSE stocks, and trading functionality
 
 export interface Stock {
