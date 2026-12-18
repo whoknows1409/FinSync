@@ -12,9 +12,23 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Activity, Play, Pause } from 'lucide-react';
 import { createChart, IChartApi, ISeriesApi } from 'lightweight-charts';
 import { getStockHistoricalData } from '@/lib/stock-api';
+
+// Chart periods, for the dropdown shown where the row of period buttons doesn't fit
+const TIMEFRAME_OPTIONS = [
+  { value: 'Live', label: 'Live' },
+  { value: '1D', label: '1 Day' },
+  { value: '1W', label: '1 Week' },
+  { value: '1M', label: '1 Month' },
+  { value: '3M', label: '3 Months' },
+  { value: '6M', label: '6 Months' },
+  { value: '1Y', label: '1 Year' },
+  { value: '2Y', label: '2 Years' },
+  { value: '5Y', label: '5 Years' },
+] as const;
 
 interface HistoricalData {
   time: string;
@@ -496,10 +510,16 @@ export default function StockChart({
     }).format(amount)
   };
 
+  const changeTimeframe = (value: string) => {
+    const newTimeframe = value as typeof chartTimeframe;
+    setChartTimeframe(newTimeframe);
+    setIsLiveMode(newTimeframe === 'Live');
+  };
+
   return (
     <Card className={isDarkMode ? "bg-[#121212] border-[#3d3d3d]" : "bg-white border-gray-200"}>
       <CardHeader className="pb-2">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <CardTitle className={`text-lg ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
             Price Chart
             {isLiveMode && (
@@ -509,12 +529,22 @@ export default function StockChart({
               </Badge>
             )}
           </CardTitle>
-          <div className="flex flex-col sm:flex-row gap-4">
-            <Tabs value={chartTimeframe} onValueChange={(value) => {
-              const newTimeframe = value as any;
-              setChartTimeframe(newTimeframe);
-              setIsLiveMode(newTimeframe === 'Live');
-            }}>
+          <div className="flex flex-wrap items-center gap-4">
+            {/* Phones and tablets: a dropdown, since nine buttons don't fit */}
+            <Select value={chartTimeframe} onValueChange={changeTimeframe}>
+              <SelectTrigger className="w-36 lg:hidden" aria-label="Chart period">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TIMEFRAME_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {/* Wider screens: the row of period buttons */}
+            <Tabs value={chartTimeframe} onValueChange={changeTimeframe} className="hidden lg:flex">
               <TabsList className={isDarkMode ? "bg-[#3d3d3d]" : "bg-gray-100"}>
                 <TabsTrigger value="Live" className={isDarkMode ? "data-[state=active]:bg-[#4d4d4d]" : "data-[state=active]:bg-gray-200"}>
                   {isLiveMode ? <Pause className="h-4 w-4 mr-1" /> : <Play className="h-4 w-4 mr-1" />}
@@ -555,12 +585,12 @@ export default function StockChart({
         
         {/* Live Mode Controls */}
         {isLiveMode && (
-          <div className="flex items-center justify-between mt-2 p-2 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
-            <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mt-2 p-2 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <span className={`text-sm font-medium ${isDarkMode ? 'text-blue-300' : 'text-blue-800'}`}>
                 Update Interval:
               </span>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {[3, 5, 10, 15, 30].map((interval) => (
                   <Button
                     key={interval}

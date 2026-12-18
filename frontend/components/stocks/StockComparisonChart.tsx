@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Calendar, TrendingUp, TrendingDown } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { compactDateTick } from "@/lib/chart-ticks"
 
 ChartJS.register(
   CategoryScale,
@@ -229,7 +230,9 @@ export default function ComparisonChart({
         ticks: {
           maxRotation: 0,
           autoSkip: true,
+          autoSkipPadding: 12,
           maxTicksLimit: 8,
+          callback: compactDateTick,
           color: 'rgb(156, 163, 175)',
           font: {
             size: 11,

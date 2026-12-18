@@ -330,7 +330,7 @@ export default function StockComparison() {
                   <Skeleton className="h-4 w-4/6" />
                 </div>
               ) : (
-                <div className={`prose prose-sm max-w-none ${theme === 'dark' ? 'prose-invert prose-dark' : ''}`}>
+                <div className={`prose prose-sm max-w-none break-words ${theme === 'dark' ? 'prose-invert prose-dark' : ''}`}>
                   {comparisonData.aiSummary.includes("AI comparison unavailable") || 
                    comparisonData.aiSummary.includes("Unable to generate AI comparison") ? (
                     <div className={`p-4 rounded-md border ${theme === 'dark' ? 'bg-yellow-900/30 border-yellow-800' : 'bg-yellow-50 border-yellow-200'}`}>

@@ -1363,7 +1363,7 @@ export default function TradingOrderForm({
 
               {/* Force Refresh Button */}
               {stockDetails && (
-                <div className="flex gap-3 mt-4">
+                <div className="flex flex-wrap gap-3 mt-4">
                   <Button 
                     onClick={() => {
                       if (isLiveMode) {

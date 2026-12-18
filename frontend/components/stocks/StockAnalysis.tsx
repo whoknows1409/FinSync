@@ -522,7 +522,7 @@ export default function EnhancedStockAnalysis() {
           {analysis && !showPersonalSuggestions && (
             <Card>
               <CardHeader>
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <CardTitle className="flex items-center gap-2">
                       <Brain className="h-5 w-5" />
@@ -607,7 +607,7 @@ export default function EnhancedStockAnalysis() {
           {personalSuggestions && showPersonalSuggestions && (
             <Card>
               <CardHeader>
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <CardTitle className="flex items-center gap-2">
                       <Lightbulb className="h-5 w-5 text-yellow-500" />
