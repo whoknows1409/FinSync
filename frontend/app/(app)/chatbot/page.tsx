@@ -183,7 +183,7 @@ export default function ChatbotPage() {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <ChatInterface 
             selectedChat={selectedChat} 

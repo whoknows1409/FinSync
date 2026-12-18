@@ -121,7 +121,7 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:gap-6">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6">
         {/* Profile Settings */}
         <Card>
           <CardHeader>
@@ -132,7 +132,7 @@ export default function SettingsPage() {
             <CardDescription>Update your personal information</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex items-center space-x-4">
+            <div className="flex flex-wrap items-center gap-4">
               <Avatar className="h-20 w-20">
                 <AvatarImage src={user?.profileImage} />
                 <AvatarFallback className="text-lg">

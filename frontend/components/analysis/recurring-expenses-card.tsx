@@ -63,19 +63,19 @@ export function RecurringExpensesCard() {
         ) : (
           <div className="space-y-4">
             {recurringTransactions.map((transaction) => (
-              <div key={transaction._id} className="flex items-center justify-between p-3 border rounded-lg">
-                <div className="space-y-1">
+              <div key={transaction._id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-3 border rounded-lg">
+                <div className="min-w-0 space-y-1">
                   <div className="font-medium">{transaction.description}</div>
-                  <div className="flex items-center space-x-2 text-sm text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
                     <span>{transaction.category}</span>
                     <span>•</span>
                     <span>{transaction.frequency}</span>
                   </div>
                 </div>
-                <div className="text-right space-y-1">
+                <div className="ml-auto text-right space-y-1">
                   <div className="font-semibold">{formatCurrency(transaction.amount)}</div>
                   <div className="text-sm text-muted-foreground">
-                    Next: {formatDate(getNextExpectedDate(transaction.startDate, transaction.frequency))}
+                    Next: <span className="whitespace-nowrap">{formatDate(getNextExpectedDate(transaction.startDate, transaction.frequency))}</span>
                   </div>
                 </div>
               </div>

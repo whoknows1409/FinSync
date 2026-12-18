@@ -105,7 +105,8 @@ function MainContentWrapper({ children }: { children: React.ReactNode }) {
   return (
     <main
       className={cn(
-        "flex-1 transition-all duration-300 ease-in-out",
+        // min-w-0 lets the content column shrink to the space beside the sidebar
+        "min-w-0 flex-1 transition-all duration-300 ease-in-out",
         // Mobile: no margin (sidebar is overlay)
         "ml-0",
         // Desktop: margin based on sidebar state

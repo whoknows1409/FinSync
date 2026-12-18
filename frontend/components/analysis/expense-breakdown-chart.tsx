@@ -5,6 +5,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/
 import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts"
 import { useEffect, useState } from "react"
 import { useToast } from "@/hooks/use-toast"
+import { useIsMobile } from "@/hooks/use-mobile"
 
 const COLORS = ["#0088FE", "#00C49F", "#FFBB28", "#FF8042", "#8884D8", "#82CA9D", "#FFC658"]
 
@@ -26,6 +27,7 @@ interface ChartDataInput {
 }
 
 export function ExpenseBreakdownChart() {
+  const isMobile = useIsMobile()
   const [expenseData, setExpenseData] = useState<ExpenseData[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -160,18 +162,20 @@ export function ExpenseBreakdownChart() {
       <CardContent>
         {/* Convert expenseData to ChartDataInput format */}
         {expenseData.length > 0 && (
-          <ChartContainer config={chartConfig} className="h-[350px]">
+          <ChartContainer config={chartConfig} className="aspect-auto h-[250px] w-full md:h-[350px]">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={expenseData as ChartDataInput[]}
                   cx="50%"
                   cy="50%"
-                  labelLine={{
+                  // On phones the outside labels can't fit beside the pie;
+                  // the list under the chart shows the same figures.
+                  labelLine={isMobile ? false : {
                     stroke: 'hsl(var(--muted-foreground))',
                     strokeWidth: 1,
                   }}
-                  label={renderCustomLabel}
+                  label={isMobile ? false : renderCustomLabel}
                   outerRadius={90}
                   fill="#8884d8"
                   dataKey="amount"
@@ -196,12 +200,12 @@ export function ExpenseBreakdownChart() {
         )}
         <div className="mt-4 space-y-2">
           {expenseData.map((item, index) => (
-            <div key={`expense-${item.category}-${index}`} className="flex items-center justify-between text-sm">
+            <div key={`expense-${item.category}-${index}`} className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
               <div className="flex items-center gap-2">
                 <div className="w-3 h-3 rounded-full" style={{ backgroundColor: COLORS[index % COLORS.length] }} />
                 <span>{item.category}</span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="ml-auto flex items-center gap-2">
                 <span>₹{Number(item.amount).toLocaleString()}</span>
                 <span className="text-muted-foreground">({item.percentage}%)</span>
               </div>

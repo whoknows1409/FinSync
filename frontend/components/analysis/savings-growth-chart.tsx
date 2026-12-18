@@ -115,7 +115,7 @@ export function SavingsGrowthChart() {
         <CardDescription>Cumulative savings over time</CardDescription>
       </CardHeader>
       <CardContent>
-        <ChartContainer config={chartConfig} className="h-[300px]">
+        <ChartContainer config={chartConfig} className="aspect-auto h-[300px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={savingsData} margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
               <defs>

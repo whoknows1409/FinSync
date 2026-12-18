@@ -834,8 +834,8 @@ export function ChatInterface({
           }`}
         >
           <CardHeader className="pb-3">
-            <CardTitle className="flex items-center justify-between">
-              <div className="flex items-center space-x-2">
+            <CardTitle className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Bot className="h-5 w-5 text-blue-600" />
                 <span>FinSync AI Assistant</span>
                 <Badge variant="secondary" className="text-xs">
@@ -843,7 +843,7 @@ export function ChatInterface({
                   Powered by Gemini
                 </Badge>
               </div>
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline" className="text-xs">
                   {promptCount}/{MAX_PROMPTS_PER_CHAT} prompts
                 </Badge>

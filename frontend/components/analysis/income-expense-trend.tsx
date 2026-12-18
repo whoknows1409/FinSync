@@ -122,7 +122,7 @@ export function IncomeExpenseTrend() {
         <CardDescription>Monthly comparison of income and expenses</CardDescription>
       </CardHeader>
       <CardContent>
-        <ChartContainer config={chartConfig} className="h-[300px]">
+        <ChartContainer config={chartConfig} className="aspect-auto h-[300px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={trendData} margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" className="opacity-50" />

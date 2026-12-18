@@ -218,12 +218,12 @@ export function RecurringTransactions() {
   return (
     <>
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <CardTitle className="flex items-center space-x-2">
             <Repeat className="h-5 w-5" />
             <span>Recurring Transactions</span>
           </CardTitle>
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button 
               size="sm" 
               variant="outline" 
@@ -248,9 +248,9 @@ export function RecurringTransactions() {
               {recurringTransactions.map((recurring: RecurringTransaction) => {
                 const generatedCount = getGeneratedTransactionCount(recurring._id)
                 return (
-                  <div key={recurring._id} className="flex items-center justify-between p-4 border rounded-lg">
-                    <div className="flex-1">
-                      <div className="flex items-center space-x-2 mb-2">
+                  <div key={recurring._id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 p-4 border rounded-lg">
+                    <div className="min-w-0 grow basis-60">
+                      <div className="flex flex-wrap items-center gap-2 mb-2">
                         <h4 className="font-medium">{recurring.description}</h4>
                         <Badge className={getFrequencyColor(recurring.frequency)}>{recurring.frequency}</Badge>
                         <Badge variant={recurring.type === "income" ? "default" : "destructive"}>
@@ -267,7 +267,7 @@ export function RecurringTransactions() {
                           </Badge>
                         )}
                       </div>
-                      <div className="flex items-center space-x-4 text-sm text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                         <span>₹{recurring.amount.toLocaleString()}</span>
                         <span>{recurring.category}</span>
                         <span>Start: {new Date(recurring.startDate).toLocaleDateString()}</span>
@@ -279,7 +279,7 @@ export function RecurringTransactions() {
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center space-x-2">
+                    <div className="ml-auto flex shrink-0 items-center gap-2">
                       <Switch
                         checked={recurring.isActive}
                         onCheckedChange={(checked) => toggleRecurring(recurring._id, checked)}

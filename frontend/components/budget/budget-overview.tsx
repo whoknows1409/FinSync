@@ -242,9 +242,9 @@ export function BudgetOverview() {
 
               return (
                 <div key={budget._id} className="space-y-3 border rounded-lg p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex flex-col">
-                      <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-col">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-medium">{budget.category}</h3>
                         <StatusIcon className={`h-4 w-4 ${color}`} />
                         <Badge variant="outline" className="capitalize">
@@ -256,7 +256,7 @@ export function BudgetOverview() {
                         {budget.endDate && ` - ${new Date(budget.endDate).toLocaleDateString()}`}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-2">
                       <Badge
                         variant={status === "over" ? "destructive" : status === "warning" ? "secondary" : "default"}
                       >

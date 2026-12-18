@@ -108,7 +108,7 @@ export default function BudgetPage() {
               <RefreshCw className="h-8 w-8 animate-spin text-primary" />
             </div>
           ) : (
-            <div className="grid gap-4 sm:gap-6 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
               <BudgetForm />
               <div className="lg:col-span-2">
                 <BudgetOverview />
